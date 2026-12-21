@@ -1,6 +1,10 @@
+import {crystalMaterial} from './src/crystal.ts'
+import {crystalGeometry,presets} from './src/geode.ts'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
 import {createStone} from './src/stone.ts'
+// Three checks this browser type when generating refraction texture reads.
+globalThis.ImageBitmap ??= class ImageBitmap {}
 for(const forceWebGL of [false,true]){
  const renderer=new T.WebGPURenderer({canvas:{width:32,height:32},forceWebGL})
  const geometry=new T.BoxGeometry()
@@ -15,4 +19,17 @@ for(const forceWebGL of [false,true]){
  assert.match(builder.fragmentShader,/smoothstep\(/)
  assert.match(builder.fragmentShader,/transformedNormalView =/)
  console.log(forceWebGL?'GLSL':'WGSL','stone shader generated')
+ for(const mineral of Object.keys(presets)){
+   const crystal=new T.InstancedMesh(crystalGeometry(mineral),crystalMaterial(mineral),2)
+   crystal.setColorAt(0,new T.Color('purple'))
+   const nodes=renderer.backend.createNodeBuilder(crystal,renderer)
+   nodes.camera=builder.camera
+   nodes.scene=builder.scene
+   nodes.lightsNode=renderer.lighting.createNode([new T.DirectionalLight()])
+   nodes.build()
+   assert.match(nodes.fragmentShader,/vInstanceColor/)
+   assert.match(nodes.fragmentShader,/transmission/i)
+   assert.doesNotMatch(nodes.fragmentShader,/NaN|undefined/)
+ }
+ console.log('All six crystal shaders generated')
 }

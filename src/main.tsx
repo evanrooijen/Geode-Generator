@@ -1,3 +1,4 @@
+import {crystalMaterial} from './crystal'
 import {WebGPURenderer, PMREMGenerator} from 'three/webgpu'
 import {createStone} from './stone'
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,Suspense} from 'react'
@@ -64,7 +65,7 @@ function CaptureFrame({capture}:{capture:React.RefObject<(()=>void)|null>}){
 function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wire:boolean;groupRef:React.RefObject<THREE.Group|null>}){
 
  const data=useMemo(()=>createGeode(settings),[settings])
- const material=useMemo(()=>new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.21,clearcoat:.86,wireframe:wire}),[wire])
+ const material=useMemo(()=>crystalMaterial(settings.mineral,wire),[settings.mineral,wire])
  const batches=useMemo(()=>crystalBatches(data,settings,material),[data,settings,material])
  useEffect(()=>()=>material.dispose(),[material])
  useEffect(()=>()=>batches.forEach(m=>{m.geometry.dispose();m.dispose()}),[batches])
@@ -180,7 +181,8 @@ function App(){
  const saveImage=()=>{capture.current?.();canvasRef.current?.toBlob(b=>{if(b){download(b,`geode-${settings.mineral}-${settings.seed}.png`);setNotice('Image saved')}},'image/png')}
  const saveModel=async()=>{if(!groupRef.current)return;setExporting(true);try{const specimen=groupRef.current.clone()
  const rock=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95})
- specimen.traverse(obj=>{if(obj instanceof THREE.Mesh && obj.material.isNodeMaterial)obj.material=rock})
+ const crystal=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.19,ior:1.54})
+ specimen.traverse(obj=>{if(obj instanceof THREE.Mesh && obj.material.isNodeMaterial)obj.material=obj instanceof THREE.InstancedMesh?crystal:rock})
  const result=await new GLTFExporter().parseAsync(specimen,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
  const copySeed=async()=>{try{await navigator.clipboard.writeText(String(settings.seed));setCopied(true);setTimeout(()=>setCopied(false),1500)}catch{setNotice('Select the seed field to copy it')}}
  const renderCanvas=(gpu:boolean)=><Canvas key={gpu?"gpu":"gl"} onCreated={({gl})=>setBackend("isWebGPUBackend" in (gl as unknown as WebGPURenderer).backend?"WebGPU":"WebGL")} shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={initRenderer(!gpu)} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><CaptureFrame capture={capture}/><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas>
