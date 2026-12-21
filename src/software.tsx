@@ -1,20 +1,22 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import * as THREE from 'three'
 import {floorHeight,orientation,minElevation,maxElevation} from './ground'
-import {createGeode,crystalGeometry,type Settings} from './geode'
+import {createGeode,crystalBatches,type Settings} from './geode'
 
 type Props={settings:Settings;view:'open'|'closed'|'shell';wire:boolean;spin:boolean;lighting:string;reset:number;canvasRef:React.RefObject<HTMLCanvasElement|null>;groupRef:React.RefObject<THREE.Group|null>}
 export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,groupRef}:Props){
  const ref=useRef<HTMLCanvasElement>(null),drag=useRef<{x:number;y:number}|null>(null)
  const [angle,setAngle]=useState([.17,.08]),[zoom,setZoom]=useState(1);
- const data=useMemo(()=>createGeode(settings,true),[settings]),crystal=useMemo(()=>crystalGeometry(settings.mineral,settings.occlusion),[settings.mineral,settings.occlusion])
+ const data=useMemo(()=>createGeode(settings,true),[settings])
+ const batches=useMemo(()=>crystalBatches(data,settings,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.22})),[data,settings])
+ useEffect(()=>()=>{batches[0].material.dispose();batches.forEach(m=>{m.geometry.dispose();m.dispose()})},[batches])
  useEffect(()=>{setAngle([.17,.08]);setZoom(1)},[reset])
  useEffect(()=>{if(!spin)return;const id=setInterval(()=>setAngle(a=>[a[0],a[1]+.018]),100);return()=>clearInterval(id)},[spin])
  useEffect(()=>{if(ref.current)canvasRef.current=ref.current},[canvasRef])
  const floor=useMemo(()=>floorHeight(view==='closed'?data.closed:data.shell),[view,data])
- const group=useMemo(()=>{const g=new THREE.Group(),rockMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9}),crystalMaterial=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.22,clearcoat:1});
-  if(view==='closed')g.add(new THREE.Mesh(data.closed,rockMaterial));else{for(const geo of [data.shell,data.cavity,data.rim])g.add(new THREE.Mesh(geo,rockMaterial));if(view==='open'){const inst=new THREE.InstancedMesh(crystal,crystalMaterial,data.crystals.length);data.crystals.forEach((c,i)=>{inst.setMatrixAt(i,c.matrix);inst.setColorAt(i,c.color)});g.add(inst)}}return g
- },[data,crystal,view])
+ const group=useMemo(()=>{const g=new THREE.Group(),rockMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9})
+  if(view==='closed')g.add(new THREE.Mesh(data.closed,rockMaterial));else{for(const geo of [data.shell,data.cavity,data.rim])g.add(new THREE.Mesh(geo,rockMaterial));if(view==='open')g.add(...batches)}return g
+ },[data,batches,view])
  useEffect(()=>{groupRef.current=group;return()=>{if(groupRef.current===group)groupRef.current=null}},[group,groupRef])
  useEffect(()=>{
   const canvas=ref.current;if(!canvas)return;const ctx=canvas.getContext('2d');if(!ctx)return;
@@ -82,11 +84,11 @@ export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,g
      col.setRGB((colors.getX(a)+colors.getX(b)+colors.getX(c))/3,(colors.getY(a)+colors.getY(b)+colors.getY(c))/3,(colors.getZ(a)+colors.getZ(b)+colors.getZ(c))/3);if(tint)col.multiply(tint);col.multiplyScalar(brightness);if(gem){const spec=Math.pow(Math.max(0,n.z*.76+n.y*.5-n.x*.25),12);col.lerp(new THREE.Color('#fff5ed'),spec*.48)}if(!wire)paint(project(p0),project(p1),project(p2),col.getHex(),geo===data.shell||geo===data.closed);else faces.push({a:project(p0),b:project(p1),c:project(p2),z:(p0.z+p1.z+p2.z)/3,fill:'#'+col.getHexString()});
     }
    };
-   const identity=new THREE.Matrix4();if(view==='closed')add(data.closed,identity);else{add(data.shell,identity);add(data.cavity,identity);add(data.rim,identity);if(view==='open')for(const c of data.crystals)add(crystal,c.matrix,c.color,true)}
+   const identity=new THREE.Matrix4();if(view==='closed')add(data.closed,identity);else{add(data.shell,identity);add(data.cavity,identity);add(data.rim,identity);if(view==='open')for(const c of data.crystals)add(batches[c.variant].geometry,c.matrix,c.color,true)}
    if(!wire){ctx.putImageData(pixels,0,0);return}
    faces.sort((a,b)=>a.z-b.z);ctx.lineJoin='round';for(const f of faces){ctx.beginPath();ctx.moveTo(f.a[0],f.a[1]);ctx.lineTo(f.b[0],f.b[1]);ctx.lineTo(f.c[0],f.c[1]);ctx.closePath();ctx.fillStyle=f.fill;ctx.strokeStyle=wire?'#a4b39b':f.fill;ctx.lineWidth=wire?.6:.65;if(!wire)ctx.fill();ctx.stroke()}
   };
   const id=requestAnimationFrame(draw),observer=new ResizeObserver(draw);observer.observe(canvas);return()=>{cancelAnimationFrame(id);observer.disconnect()}
- },[data,crystal,angle,zoom,view,wire,lighting,floor])
+ },[data,batches,angle,zoom,view,wire,lighting,floor])
  return <><canvas ref={ref} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" aria-label="Interactive software-rendered geode" onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{const d=drag.current;if(!d)return;setAngle(a=>[THREE.MathUtils.clamp(a[0]+(e.clientY-d.y)*.008,minElevation,maxElevation),a[1]+(e.clientX-d.x)*.008]);drag.current={x:e.clientX,y:e.clientY}}} onPointerUp={()=>{drag.current=null}} onPointerCancel={()=>{drag.current=null}} onWheel={e=>setZoom(v=>THREE.MathUtils.clamp(v-e.deltaY*.001,0.65,2.1))}/><span className="software-label">Software 3D preview</span></>
 }

@@ -8,7 +8,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import * as THREE from 'three'
 import {Gem,Shuffle,RotateCcw,Download,Camera,Move3D,Maximize2,Minimize2,ChevronDown,Sun,Box,Settings2,Copy,Check,Layers3,Info,Orbit} from 'lucide-react'
-import {createGeode,crystalGeometry,defaults,presets,type Settings,type Mineral} from './geode'
+import {createGeode,crystalBatches,defaults,presets,type Settings,type Mineral} from './geode'
 import {Button} from '@ui-sdk/react/button'
 import {Slider,SliderControl,SliderTrack,SliderIndicator,SliderThumb} from '@ui-sdk/react/slider'
 import {SegmentedControl,SegmentedControlItem} from '@ui-sdk/react/segmented-control'
@@ -63,11 +63,13 @@ function CaptureFrame({capture}:{capture:React.RefObject<(()=>void)|null>}){
 }
 function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wire:boolean;groupRef:React.RefObject<THREE.Group|null>}){
 
- const data=useMemo(()=>createGeode(settings),[settings]),geometry=useMemo(()=>crystalGeometry(settings.mineral,settings.occlusion),[settings.mineral,settings.occlusion]);
- const inst=useRef<THREE.InstancedMesh>(null);
- useLayoutEffect(()=>{if(!inst.current)return;data.crystals.forEach(({matrix,color},i)=>{inst.current!.setMatrixAt(i,matrix);inst.current!.setColorAt(i,color)});inst.current.instanceMatrix.needsUpdate=true;if(inst.current.instanceColor)inst.current.instanceColor.needsUpdate=true;inst.current.computeBoundingSphere()},[data,view]);
+ const data=useMemo(()=>createGeode(settings),[settings])
+ const material=useMemo(()=>new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.21,clearcoat:.86,wireframe:wire}),[wire])
+ const batches=useMemo(()=>crystalBatches(data,settings,material),[data,settings,material])
+ useEffect(()=>()=>material.dispose(),[material])
+ useEffect(()=>()=>batches.forEach(m=>{m.geometry.dispose();m.dispose()}),[batches])
  useEffect(()=>()=>{data.shell.dispose();data.cavity.dispose();data.rim.dispose();data.closed.dispose()},[data])
- useEffect(()=>()=>geometry.dispose(),[geometry])
+
  const floor=useMemo(()=>.22+floorHeight(view==='closed'?data.closed:data.shell),[data,view])
  return <>
  <mesh rotation={[-Math.PI/2,0,0]} position={[0,floor,0]} receiveShadow>
@@ -80,7 +82,7 @@ function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wir
   <mesh geometry={data.shell} castShadow receiveShadow><RockMaterial wire={wire}/></mesh>
   <mesh geometry={data.cavity} receiveShadow><meshStandardMaterial vertexColors roughness={.88} wireframe={wire}/></mesh>
   <mesh geometry={data.rim} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.31} clearcoat={.45} clearcoatRoughness={.25} wireframe={wire} side={THREE.DoubleSide}/></mesh>
-  {view==='open'&&<instancedMesh key={data.crystals.length} ref={inst} args={[geometry,undefined,data.crystals.length]} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.21} metalness={.09} clearcoat={.86} clearcoatRoughness={.12} envMapIntensity={1.4} ior={1.54} wireframe={wire} side={THREE.DoubleSide}/></instancedMesh>}
+  {view==='open'&&batches.map(m=><primitive key={m.uuid} object={m}/>)}
  </>}
  </group></>
 }

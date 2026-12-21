@@ -12,6 +12,9 @@ for (const software of [true,false]) {
    assert.notDeepEqual(a[key].attributes.color.array,b[key].attributes.color.array)
    assert.ok(b[key].attributes.color.array.every(x=>Number.isFinite(x)&&x>=0))
   }
+  assert.deepEqual(a.crystals.map(c=>c.matrix.elements),b.crystals.map(c=>c.matrix.elements))
+  assert.equal(new Set(a.crystals.map(c=>c.variant)).size,3)
+  assert.ok(a.crystals.every(c=>c.matrix.determinant()>0))
   assert.ok(b.crystals.every((c,j)=>c.color.r<a.crystals[j].color.r))
   for(const rock of [a.shell,a.closed]){
    const y=floorHeight(rock)

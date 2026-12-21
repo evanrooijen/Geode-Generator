@@ -61,29 +61,64 @@ export function createGeode(s:Settings,software=false){
     return {p,c:deep.clone().lerp(new THREE.Color(preset.color),.18+n*.47)}
   },start,true)
   const rim=meshGrid(edgeCount,software?Math.max(24,s.layers*5):Math.max(52,s.layers*12),(u,v)=>{const phi=u*Math.PI*2,t=angle(phi),p=point(phi,t,v);const wave= Math.sin(phi*5+seed*.027)*.028*Math.sin(Math.PI*v)+Math.sin(phi*11+seed*.01)*.013; const band=Math.max(0,Math.min(.999,(v+wave)))*s.layers;const idx=Math.floor(band);let c=bandColors[Math.round(idx*(bandColors.length-1)/Math.max(1,s.layers-1))].clone();const fraction=band-idx;const thin=Math.min(fraction,1-fraction);if(thin<.09)c.lerp(new THREE.Color('#e0d9c7'),(.09-thin)*5);c.multiplyScalar(.84+.25*noise(p.x*38,p.y*38,p.z*38,seed));return{p,c}},true)
-  const count=Math.round(100+s.density*12);
-  const crystals: {matrix:THREE.Matrix4;color:THREE.Color}[]=[];
-  const baseColor=new THREE.Color(preset.color), light=new THREE.Color(preset.light);
-  // Stratified sampling distributes growth points over the inner cavity, with locally clustered sizes.
-  const golden=Math.PI*(3-Math.sqrt(5)),obj=new THREE.Object3D();
+  const count=Math.round(100+s.density*12)
+  const crystals: {matrix:THREE.Matrix4;color:THREE.Color;variant:number}[]=[]
+  const baseColor=new THREE.Color(preset.color), light=new THREE.Color(preset.light)
+  const golden=Math.PI*(3-Math.sqrt(5)),obj=new THREE.Object3D()
+  const size=(.055+s.crystalSize*.0023)*(s.mineral==='agate'?.56:1)
+  const up=new THREE.Vector3(0,1,0)
+  const occupied:{center:THREE.Vector3;radius:number}[]=[]
+  const families=Math.floor(count*.45)
+  const satellites=Math.floor(count*.32)
+  const roots:{phi:number;theta:number;radius:number;stretch:number}[]=[]
+  // Older crystals occupy the cavity first. Later generations share their
+  // growth sites or colonize gaps in the exposed substrate.
   for(let i=0;i<count;i++){
-    const phi=(i*golden+(rng()-.5)*.11)%(Math.PI*2);
-    const u=Math.min(.998,(i+rng())/count),cos=mix(Math.cos(angle(phi)+.035),-1,u);
-    const theta=Math.acos(cos), p=point(phi,theta,1);
-    const dir=p.clone().negate().normalize();
-    const tangent=new THREE.Vector3(-Math.sin(phi),Math.cos(phi),0);
-    dir.addScaledVector(tangent,(rng()-.5)*.65).add(new THREE.Vector3(0,0,(rng()-.5)*.38)).normalize();
-    const cluster=(fractal(p.x*2,p.y*2,p.z*2,seed+129)+1)/2;
-    const crystalSize=.055+s.crystalSize*.0023;
-    const radius=crystalSize*(.35+.8*Math.pow(rng(),1.7))*(.65+cluster*.65)*(s.mineral==='agate'?.65:1);
-    const length=radius*preset.aspect*(.72+1.6*Math.pow(rng(),2.5))*(.65+cluster*.5);
-    obj.position.copy(p).addScaledVector(dir,-.025);
-    obj.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir);
-    obj.rotateY(rng()*Math.PI*2);
-    obj.scale.set(radius,length,radius*(.75+rng()*.4));
-    obj.updateMatrix();
-    const color=deep.clone().lerp(baseColor,.35+Math.pow(rng(),.65)*.65).lerp(light,rng()*.42);
-    crystals.push({matrix:obj.matrix.clone(),color});
+    const primary=i<families, micro=i>=families+satellites
+    const parent=roots[(i-families)%families]
+    const spin=rng()*Math.PI*2
+    let phi:number, theta:number
+    if(primary || micro){
+      const j=primary?i:i-families-satellites
+      phi=j*golden+spin*.03+(micro?1.2:0)
+      const u=(j+rng())/(primary?families:count-families-satellites)
+      theta=Math.acos(mix(Math.cos(angle(phi)+.055),-1,u))
+    }else{
+      const spread=parent.radius*.65
+      phi=parent.phi+Math.cos(spin)*spread/Math.max(.15,Math.sin(parent.theta))
+      theta=THREE.MathUtils.clamp(parent.theta+Math.sin(spin)*spread,angle(phi)+.04,Math.PI)
+    }
+    const p=point(phi,theta,1)
+    const fertility=fractal(p.x*1.6,p.y*1.6,p.z*1.6,seed+129)
+    const radius=primary?size*(.56+.58*rng()+.29*fertility):
+      micro?size*(.15+.22*rng()):parent.radius*(.4+.32*rng())
+    const stretch=.85+rng()*.52
+    if(primary)roots.push({phi,theta,radius,stretch})
+    const tangent=new THREE.Vector3(-Math.sin(phi),Math.cos(phi),0)
+    const inward=p.clone().normalize().negate()
+    const bitangent=new THREE.Vector3().crossVectors(inward,tangent)
+    const tilt=primary?.26:micro?.16:.52
+    const dir=inward.clone().addScaledVector(tangent,Math.cos(spin)*tilt)
+      .addScaledVector(bitangent,Math.sin(spin)*tilt).normalize()
+    let length=radius*preset.aspect*(primary?stretch:micro?1.1:parent.stretch*1.13)
+    length=Math.min(length,p.length()*.72)
+    const center=p.clone().addScaledVector(dir,length*.68)
+    let room=1
+    for(const other of occupied){
+      const span=radius+other.radius
+      const d2=center.distanceToSquared(other.center)
+      if(d2<span*span)room=Math.min(room,Math.sqrt(d2)/span)
+    }
+    length*=.48+.52*room
+    if(!micro)occupied.push({center:center.copy(p).addScaledVector(dir,length*.68),radius})
+    obj.position.copy(p).addScaledVector(dir,-Math.min(.035,length*.23))
+    obj.quaternion.setFromUnitVectors(up,dir)
+    obj.rotateY(rng()*Math.PI*2)
+    obj.scale.set(radius,length,radius*(s.mineral==='celestite'?.52+rng()*.24:.8+rng()*.35))
+    obj.updateMatrix()
+    const color=deep.clone().lerp(baseColor,.5+rng()*.48).lerp(light,rng()*(micro?.55:.25))
+    const variant=rng()<.1+(1-room)*.32?2:rng()<.5?1:0
+    crystals.push({matrix:obj.matrix.clone(),color,variant})
   }
   // The closed view shares the same exterior noise field.
   const closed=curvedSurface(columns,columns/2,(u,v)=>stone(point(u*2*Math.PI,v*Math.PI,0)),0)
@@ -94,15 +129,46 @@ export function createGeode(s:Settings,software=false){
   shadeCrystals(crystals, strength)
   return {shell,cavity,rim,closed,crystals}
 }
-export function crystalGeometry(mineral:Mineral,occlusion=0){
-  const sides=presets[mineral].shape,positions:number[]=[],colors:number[]=[];
-  const add=(a:number[],b:number[],c:number[],ca:number,cb:number,cc:number)=>{positions.push(...a,...b,...c);colors.push(ca,ca,ca,cb,cb,cb,cc,cc,cc)}
-  const ring=(i:number,y:number,r:number)=>{const a=i/sides*Math.PI*2;return [Math.cos(a)*r,y+(mineral==='calcite'?Math.sin(a)*.14:0),Math.sin(a)*r]}
-  for(let i=0;i<sides;i++){const j=(i+1)%sides,a=ring(i,0,.92),b=ring(j,0,.92),c=ring(i,.72,1),d=ring(j,.72,1),e=ring(i,1,mineral==='calcite'?.52:mineral==='celestite'?.25:0),f=ring(j,1,mineral==='calcite'?.52:mineral==='celestite'?.25:0);add(a,c,b,.53,.9,.53);add(b,c,d,.53,.9,.9);add(c,e,d,.9,1,.9);if(mineral==='calcite'||mineral==='celestite'){add(d,e,f,.9,1,1);add(e,[0,1,0],f,1,1,1)}}
-  // Crystal bases are enclosed by the substrate. Keep exposed tips bright.
-  for(let i=0;i<positions.length;i+=3){
-    const light=1-.78*(occlusion/100)*Math.pow(1-THREE.MathUtils.clamp(positions[i+1],0,1),2)
-    for(let j=0;j<3;j++) colors[i+j]*=light
+export function crystalGeometry(mineral:Mineral,occlusion=0,variant=0){
+  const sides=presets[mineral].shape,positions:number[]=[],colors:number[]=[]
+  const calcite=mineral==='calcite', tabular=mineral==='celestite', broken=variant===2
+  const shoulder=calcite?.83:tabular?.76:mineral==='agate'?.46:variant===1?.59:.71
+  const cap=broken?.83:calcite?.96:tabular?.63:0
+  const ring=(i:number,y:number,r:number)=>{
+    const a=2*Math.PI*(i%sides)/sides
+    const x=Math.cos(a)*r,z=Math.sin(a)*r
+    const slope=calcite?.18*x+.12*z:broken?.16*x-.07*z:0
+    return [x+(calcite?.34:.08)*y,y+y*slope,z+(variant===1?-.13:.04)*y]
   }
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();return g
+  function face(a:number[],b:number[],c:number[]){
+    for(const v of [a,b,c]){
+      positions.push(...v)
+      const y=THREE.MathUtils.clamp(v[1],0,1)
+      const value=(.58+.42*y)*(1-.78*(occlusion/100)*(1-y)**2)
+      colors.push(value,value,value)
+    }
+  }
+  for(let i=0;i<sides;i++){
+    const a=ring(i,0,.91), b=ring(i+1,0,.91)
+    const c=ring(i,shoulder,1), d=ring(i+1,shoulder,1)
+    const e=ring(i,1,cap), f=ring(i+1,1,cap)
+    face(a,c,b);face(b,c,d);face(a,b,[0,0,0])
+    face(c,e,d)
+    if(cap){face(d,e,f);face(e,ring(0,1,0),f)}
+  }
+  const g=new THREE.BufferGeometry()
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  g.computeVertexNormals()
+  return g
+}
+
+export function crystalBatches(data:ReturnType<typeof createGeode>,settings:Settings,material:THREE.Material){
+  return [0,1,2].map(variant=>{
+    const group=data.crystals.filter(c=>c.variant===variant)
+    const mesh=new THREE.InstancedMesh(crystalGeometry(settings.mineral,settings.occlusion,variant),material,group.length)
+    group.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)})
+    mesh.castShadow=mesh.receiveShadow=true
+    return mesh
+  })
 }
