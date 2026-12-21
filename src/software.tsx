@@ -3,8 +3,8 @@ import * as THREE from 'three'
 import {floorHeight,orientation,minElevation,maxElevation} from './ground'
 import {createGeode,crystalBatches,type Settings} from './geode'
 
-type Props={settings:Settings;view:'open'|'closed'|'shell';wire:boolean;spin:boolean;lighting:string;reset:number;canvasRef:React.RefObject<HTMLCanvasElement|null>;groupRef:React.RefObject<THREE.Group|null>}
-export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,groupRef}:Props){
+type Props={onReady:()=>void;settings:Settings;view:'open'|'closed'|'shell';wire:boolean;spin:boolean;lighting:string;reset:number;canvasRef:React.RefObject<HTMLCanvasElement|null>;groupRef:React.RefObject<THREE.Group|null>}
+export function SoftwareView({onReady,settings,view,wire,spin,lighting,reset,canvasRef,groupRef}:Props){
  const ref=useRef<HTMLCanvasElement>(null),drag=useRef<{x:number;y:number}|null>(null)
  const [angle,setAngle]=useState([.17,.08]),[zoom,setZoom]=useState(1);
  const data=useMemo(()=>createGeode(settings,true),[settings])
@@ -85,10 +85,11 @@ export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,g
     }
    };
    const identity=new THREE.Matrix4();if(view==='closed')add(data.closed,identity);else{add(data.shell,identity);add(data.cavity,identity);add(data.rim,identity);if(view==='open')for(const c of data.crystals)add(batches[c.variant].geometry,c.matrix,c.color,true)}
-   if(!wire){ctx.putImageData(pixels,0,0);return}
+   if(!wire){ctx.putImageData(pixels,0,0);onReady();return}
    faces.sort((a,b)=>a.z-b.z);ctx.lineJoin='round';for(const f of faces){ctx.beginPath();ctx.moveTo(f.a[0],f.a[1]);ctx.lineTo(f.b[0],f.b[1]);ctx.lineTo(f.c[0],f.c[1]);ctx.closePath();ctx.fillStyle=f.fill;ctx.strokeStyle=wire?'#a4b39b':f.fill;ctx.lineWidth=wire?.6:.65;if(!wire)ctx.fill();ctx.stroke()}
+   onReady()
   };
   const id=requestAnimationFrame(draw),observer=new ResizeObserver(draw);observer.observe(canvas);return()=>{cancelAnimationFrame(id);observer.disconnect()}
- },[data,batches,angle,zoom,view,wire,lighting,floor])
+ },[data,batches,angle,zoom,view,wire,lighting,floor,onReady])
  return <><canvas ref={ref} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" aria-label="Interactive software-rendered geode" onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{const d=drag.current;if(!d)return;setAngle(a=>[THREE.MathUtils.clamp(a[0]+(e.clientY-d.y)*.008,minElevation,maxElevation),a[1]+(e.clientX-d.x)*.008]);drag.current={x:e.clientX,y:e.clientY}}} onPointerUp={()=>{drag.current=null}} onPointerCancel={()=>{drag.current=null}} onWheel={e=>setZoom(v=>THREE.MathUtils.clamp(v-e.deltaY*.001,0.65,2.1))}/><span className="software-label">Software 3D preview</span></>
 }

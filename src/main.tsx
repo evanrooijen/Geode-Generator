@@ -3,7 +3,8 @@ import {WebGPURenderer, PMREMGenerator} from 'three/webgpu'
 import {createStone} from './stone'
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,Suspense} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Canvas,useThree} from '@react-three/fiber'
+import {Progress,ProgressLabel,ProgressTrack,ProgressIndicator} from '@ui-sdk/react/progress'
+import {Canvas,useThree,addAfterEffect} from '@react-three/fiber'
 import {OrbitControls} from '@react-three/drei'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
@@ -137,6 +138,16 @@ function MineralSample({id}:{id:Mineral}){
  },[id])
  return <canvas aria-hidden="true" ref={ref} width={180} height={112}/>
 }
+// Mount only when the new scene has committed. R3F runs this callback
+// after submitting the frame, including when the rock is closed.
+function FrameReady({onReady}:{onReady:()=>void}){
+ useLayoutEffect(()=>{
+  const stop=addAfterEffect(()=>{stop();onReady()})
+  return ()=>{stop()}
+ },[onReady])
+ return null
+}
+
 function App(){
  const [panel,setPanel]=useState('Crystals')
  useEffect(()=>{const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setExpanded(false)};window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit)},[])
@@ -171,7 +182,21 @@ function App(){
   renderer.toneMappingExposure=1.1
   return renderer
  }
- const fallback=<SoftwareView {...{settings,view,wire,spin,lighting,reset,groupRef,canvasRef}}/>;
+ const [pending,setPending]=useState<Mineral|null>(null)
+ const selected=pending??settings.mineral
+ const busy=pending!==null
+ useEffect(()=>{
+  if(!pending || pending===settings.mineral)return
+  // Let the browser paint the overlay before synchronous mesh generation.
+  let frame=requestAnimationFrame(()=>{
+   frame=requestAnimationFrame(()=>setSettings(previous=>({...previous,mineral:pending})))
+  })
+  return()=>cancelAnimationFrame(frame)
+ },[pending,settings.mineral])
+ const onReady=React.useCallback(()=>{
+  setPending(target=>target===settings.mineral?null:target)
+ },[settings.mineral])
+ const fallback=<SoftwareView {...{onReady,settings,view,wire,spin,lighting,reset,groupRef,canvasRef}}/>;
  const mineral=presets[settings.mineral],count=Math.round(100+settings.density*12);
  const change=<K extends keyof Settings>(key:K,value:Settings[K])=>setSettings(s=>({...s,[key]:value}));
  useEffect(()=>{localStorage.setItem('geode-studio-v1',JSON.stringify(settings));setSeedText(String(settings.seed))},[settings])
@@ -185,14 +210,14 @@ function App(){
  specimen.traverse(obj=>{if(obj instanceof THREE.Mesh && obj.material.isNodeMaterial)obj.material=obj instanceof THREE.InstancedMesh?crystal:rock})
  const result=await new GLTFExporter().parseAsync(specimen,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
  const copySeed=async()=>{try{await navigator.clipboard.writeText(String(settings.seed));setCopied(true);setTimeout(()=>setCopied(false),1500)}catch{setNotice('Select the seed field to copy it')}}
- const renderCanvas=(gpu:boolean)=><Canvas key={gpu?"gpu":"gl"} onCreated={({gl})=>setBackend("isWebGPUBackend" in (gl as unknown as WebGPURenderer).backend?"WebGPU":"WebGL")} shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={initRenderer(!gpu)} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><CaptureFrame capture={capture}/><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas>
+ const renderCanvas=(gpu:boolean)=><Canvas key={gpu?"gpu":"gl"} onCreated={({gl})=>setBackend("isWebGPUBackend" in (gl as unknown as WebGPURenderer).backend?"WebGPU":"WebGL")} shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={initRenderer(!gpu)} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><CaptureFrame capture={capture}/><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/>{pending===settings.mineral&&<FrameReady onReady={onReady}/>}</Suspense></Canvas>
  const legacy=mode==='WebGL'||mode==='WebGPU'?<RendererBoundary fallback={fallback}>{renderCanvas(false)}</RendererBoundary>:fallback
  return <main className="app">
- <header className="shrink-0"><div className="brand min-w-0"><div className="brand-icon"><Gem size={24} strokeWidth={1.7}/></div><div><h1>Geode <span>Studio</span></h1></div></div><div className="header-actions shrink-0"><Button className="secondary desktop" onClick={saveImage}><Camera size={17}/> Capture</Button><Button className="secondary" aria-label="Export GLB" title="Export GLB" disabled={exporting} onClick={saveModel}><Download size={17}/> {exporting?'Exporting…':'Export GLB'}</Button><Button className="primary" onClick={generate}><Shuffle size={17}/> <span>Generate</span></Button></div></header>
+ <header className="shrink-0"><div className="brand min-w-0"><div className="brand-icon"><Gem size={24} strokeWidth={1.7}/></div><div><h1>Geode <span>Studio</span></h1></div></div><div className="header-actions shrink-0"><Button className="secondary desktop" disabled={busy} onClick={saveImage}><Camera size={17}/> Capture</Button><Button className="secondary" aria-label="Export GLB" title="Export GLB" disabled={busy||exporting} onClick={saveModel}><Download size={17}/> {exporting?'Exporting…':'Export GLB'}</Button><Button className="primary" onClick={generate}><Shuffle size={17}/> <span>Generate</span></Button></div></header>
  <div className="workspace">
  <aside className="sidebar">
- <div className="side-heading"><Settings2 size={18}/><h2>Generator</h2><Button className="icon-btn reset" title="Reset parameters" onClick={()=>{setSettings({...defaults});setView('open');setWire(false);setSpin(false);setLighting('studio');setReset(v=>v+1)}}><RotateCcw size={15}/> Reset</Button></div>
- <section className="controls-section"><div className="section-title">Mineral type</div><div className="presets">{(Object.keys(presets) as Mineral[]).map(id=><Button key={id} onClick={()=>change('mineral',id)} className={'preset '+(settings.mineral===id?'active':'')} aria-pressed={settings.mineral===id}><MineralSample id={id}/><span>{presets[id].name}</span>{settings.mineral===id&&<Check size={13} className="preset-check"/>}</Button>)}</div></section>
+ <div className="side-heading"><Settings2 size={18}/><h2>Generator</h2><Button className="icon-btn reset" title="Reset parameters" onClick={()=>{setPending(null);setSettings({...defaults});setView('open');setWire(false);setSpin(false);setLighting('studio');setReset(v=>v+1)}}><RotateCcw size={15}/> Reset</Button></div>
+ <section className="controls-section"><div className="section-title">Mineral type</div><div className="presets">{(Object.keys(presets) as Mineral[]).map(id=><Button key={id} onClick={()=>setPending(id===settings.mineral?null:id)} className={'preset '+(selected===id?'active':'')} aria-pressed={selected===id}><MineralSample id={id}/><span>{presets[id].name}</span>{selected===id&&<Check size={13} className="preset-check"/>}</Button>)}</div></section>
  <section className="controls-section seed-section min-w-0"><div className="section-title">Generation seed</div><div className="seed-row"><input aria-label="Generation seed" type="number" min={0} max={2147483647} value={seedText} onChange={e=>setSeedText(e.target.value)} onBlur={setSeed} onKeyDown={e=>{if(e.key==='Enter'){setSeed();e.currentTarget.blur()}}}/><Button title="Copy seed" aria-label="Copy seed" className="icon-btn" onClick={copySeed}>{copied?<Check size={17}/>:<Copy size={17}/>}</Button><Button title="Randomize seed" aria-label="Randomize seed" className="icon-btn" onClick={generate}><Shuffle size={17}/></Button></div></section>
  <SegmentedControl className="panel-tabs" aria-label="Generator settings" value={panel} onValueChange={v=>v&&setPanel(v)}>{['Crystals','Rock','Lighting'].map((name,i)=><SegmentedControlItem key={name} value={name} className={panel===name?'selected':''}>{[<Gem size={15}/>,<Layers3 size={15}/>,<Sun size={15}/>][i]}{name}</SegmentedControlItem>)}</SegmentedControl>
 {panel==='Crystals'&&<section className="controls-section parameters"><Range label="Density" value={settings.density} min={5} onChange={v=>change('density',v)}/><Range label="Crystal size" value={settings.crystalSize} min={5} onChange={v=>change('crystalSize',v)}/></section>}
@@ -201,8 +226,16 @@ function App(){
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
  <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}{backend?' · '+backend:''}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
- <div className="canvas-wrap">{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
- <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
+ <div className="canvas-wrap" aria-busy={busy}>{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
+ {pending&&<div className="absolute inset-0 z-10 grid place-items-center bg-black/35" role="status">
+  <Progress value={null} className="mineral-loader" style={{'--mineral':presets[pending].light} as React.CSSProperties}>
+   <ProgressLabel className="flex items-center justify-center gap-2"><Gem size={17} aria-hidden="true"/>Loading {presets[pending].name}…</ProgressLabel>
+   <ProgressTrack className="mt-3 block h-1 overflow-hidden rounded-full bg-white/15">
+    <ProgressIndicator className="loading-fill block h-full rounded-full"/>
+   </ProgressTrack>
+  </Progress>
+ </div>}
+ <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" disabled={busy} onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
  <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
  {notice&&<div role="status" className="toast"><Check size={16}/>{notice}</div>}
  </section>

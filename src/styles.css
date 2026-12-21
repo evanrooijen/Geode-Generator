@@ -84,3 +84,22 @@ h1{font-size:1.32rem;letter-spacing:-.035em;font-weight:650}h1 span{color:var(--
 @media(max-width:600px){.preset{height:73px}}
 @media(max-width:880px){.panel-tabs{position:sticky;top:0;background:var(--panel);z-index:2}}
 @media(min-width:601px){.header-actions button.secondary{width:auto;min-width:max-content}}
+
+.mineral-loader {
+  @apply rounded-xl border border-white/15 px-5 py-4 text-sm font-medium shadow-xl;
+  background: #191c1bf5;
+  min-width: min(13rem, 86%);
+}
+.mineral-loader svg { color: var(--mineral) }
+.mineral-loader .loading-fill {
+  width: 42%;
+  background: var(--mineral);
+  animation: mineral-sweep 1s ease-in-out infinite alternate;
+}
+@keyframes mineral-sweep { to { transform: translateX(138%) } }
+@media (prefers-reduced-motion: reduce) {
+  .mineral-loader .loading-fill {
+    animation: none;
+    width: 100%;
+  }
+}
