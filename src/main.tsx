@@ -19,7 +19,7 @@ import {floorHeight,orientation,minElevation,maxElevation} from './ground'
 import {SoftwareView} from './software'
 const canWebGL=()=>{try{return !!document.createElement('canvas').getContext('webgl2')}catch{return false}}
 class RendererBoundary extends React.Component<{fallback:React.ReactNode;children:React.ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true}};render(){return this.state.failed?this.props.fallback:this.props.children}}
-type View='open'|'closed'|'shell'
+type View='open'|'closed'
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
 function StudioEnvironment(){
  const {gl,scene}=useThree()
@@ -84,7 +84,7 @@ function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wir
   <mesh geometry={data.shell} castShadow receiveShadow><RockMaterial wire={wire}/></mesh>
   <mesh geometry={data.cavity} receiveShadow><meshStandardMaterial vertexColors roughness={.88} wireframe={wire}/></mesh>
   <mesh geometry={data.rim} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.31} clearcoat={.45} clearcoatRoughness={.25} wireframe={wire} side={THREE.DoubleSide}/></mesh>
-  {view==='open'&&batches.map(m=><primitive key={m.uuid} object={m}/>)}
+  {batches.map(m=><primitive key={m.uuid} object={m}/>)}
  </>}
  </group></>
 }
@@ -243,7 +243,7 @@ function App(){
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
  <div className="absolute inset-0 isolate" inert={busy} aria-busy={busy}>
- <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}{backend?' · '+backend:''}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
+ <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}{backend?' · '+backend:''}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed'] as const).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':'Closed'}</SegmentedControlItem>)}</SegmentedControl></div>
  <div className="canvas-wrap">{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
  <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" disabled={busy} onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
  <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
