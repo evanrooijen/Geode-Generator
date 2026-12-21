@@ -11,6 +11,7 @@ import {Button} from '@ui-sdk/react/button'
 import {Slider,SliderControl,SliderTrack,SliderIndicator,SliderThumb} from '@ui-sdk/react/slider'
 import {SegmentedControl,SegmentedControlItem} from '@ui-sdk/react/segmented-control'
 import './styles.css'
+import {floorHeight,orientation,minElevation,maxElevation} from './ground'
 import {SoftwareView} from './software'
 const canWebGL=()=>{try{return !!document.createElement('canvas').getContext('webgl2')}catch{return false}}
 class RendererBoundary extends React.Component<{fallback:React.ReactNode;children:React.ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true}};render(){return this.state.failed?this.props.fallback:this.props.children}}
@@ -18,19 +19,26 @@ type View='open'|'closed'|'shell'
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
 function StudioEnvironment(){const {gl,scene}=useThree();useEffect(()=>{const pmrem=new THREE.PMREMGenerator(gl),room=new RoomEnvironment(),texture=pmrem.fromScene(room,.05);scene.environment=texture.texture;scene.environmentIntensity=.8;room.dispose();pmrem.dispose();return()=>{scene.environment=null;texture.dispose()}},[gl,scene]);return null}
 function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wire:boolean;groupRef:React.RefObject<THREE.Group|null>}){
- const data=useMemo(()=>createGeode(settings),[settings]),geometry=useMemo(()=>crystalGeometry(settings.mineral),[settings.mineral]);
+ const data=useMemo(()=>createGeode(settings),[settings]),geometry=useMemo(()=>crystalGeometry(settings.mineral,settings.occlusion),[settings.mineral,settings.occlusion]);
  const inst=useRef<THREE.InstancedMesh>(null);
  useLayoutEffect(()=>{if(!inst.current)return;data.crystals.forEach(({matrix,color},i)=>{inst.current!.setMatrixAt(i,matrix);inst.current!.setColorAt(i,color)});inst.current.instanceMatrix.needsUpdate=true;if(inst.current.instanceColor)inst.current.instanceColor.needsUpdate=true;inst.current.computeBoundingSphere()},[data,view]);
  useEffect(()=>()=>{data.shell.dispose();data.cavity.dispose();data.rim.dispose();data.closed.dispose()},[data])
  useEffect(()=>()=>geometry.dispose(),[geometry])
- return <group ref={groupRef} rotation={[-.11,.1,-.12]} position={[0,.22,0]}>
+ const floor=useMemo(()=>.22+floorHeight(view==='closed'?data.closed:data.shell),[data,view])
+ return <>
+ <mesh rotation={[-Math.PI/2,0,0]} position={[0,floor,0]} receiveShadow>
+  <planeGeometry args={[80,80]}/>
+  <meshStandardMaterial color="#30372f" roughness={.96}/>
+ </mesh>
+ <ContactShadows position={[0,floor+.003,0]} opacity={.65} scale={11} blur={2.6} far={4} resolution={256} frames={1} key={floor+':'+view}/>
+ <group ref={groupRef} rotation={orientation} position={[0,.22,0]}>
  {view==='closed'?<mesh geometry={data.closed} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={.96} wireframe={wire}/></mesh>:<>
   <mesh geometry={data.shell} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={.97} wireframe={wire}/></mesh>
   <mesh geometry={data.cavity} receiveShadow><meshStandardMaterial vertexColors roughness={.88} wireframe={wire}/></mesh>
   <mesh geometry={data.rim} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.31} clearcoat={.45} clearcoatRoughness={.25} wireframe={wire} side={THREE.DoubleSide}/></mesh>
   {view==='open'&&<instancedMesh key={data.crystals.length} ref={inst} args={[geometry,undefined,data.crystals.length]} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.21} metalness={.09} clearcoat={.86} clearcoatRoughness={.12} envMapIntensity={1.4} ior={1.54} wireframe={wire} side={THREE.DoubleSide}/></instancedMesh>}
  </>}
- </group>
+ </group></>
 }
 function Scene({settings,view,wire,spin,lighting,reset,groupRef,canvasRef}:{settings:Settings;view:View;wire:boolean;spin:boolean;lighting:string;reset:number;groupRef:React.RefObject<THREE.Group|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>}){
  const controls=useRef<React.ComponentRef<typeof OrbitControls>>(null);
@@ -45,13 +53,12 @@ function Scene({settings,view,wire,spin,lighting,reset,groupRef,canvasRef}:{sett
  <pointLight position={[0,-1,4]} intensity={3} color="#f0dcff" decay={2}/>
  <directionalLight position={[0,4,-4]} intensity={2.2} color="#fff4dd"/>
  <Specimen settings={settings} view={view} wire={wire} groupRef={groupRef}/>
- <ContactShadows position={[0,-1.97,0]} opacity={.55} scale={9} blur={3} far={5} resolution={256} frames={1} key={settings.seed+':'+settings.roughness+':'+settings.elongation}/>
- <OrbitControls ref={controls} enableDamping dampingFactor={.09} autoRotate={spin} autoRotateSpeed={.65} minDistance={3.4} maxDistance={13} enablePan={false} target={[0,.1,0]}/>
+ <OrbitControls minPolarAngle={Math.PI/2-maxElevation} maxPolarAngle={Math.PI/2-minElevation} ref={controls} enableDamping dampingFactor={.09} autoRotate={spin} autoRotateSpeed={.65} minDistance={3.4} maxDistance={13} enablePan={false} target={[0,.1,0]}/>
  </>
 }
 function Range({label,value,min=0,max=100,unit='%',onChange}:{label:string;value:number;min?:number;max?:number;unit?:string;onChange:(n:number)=>void}){return <div className="range"><span>{label}<output>{value}{unit}</output></span><Slider<number> aria-label={label} min={min} max={max} value={value} onValueChange={onChange}><SliderControl className="sdk-slider-control"><SliderTrack className="sdk-slider-track"><SliderIndicator className="sdk-slider-indicator"/><SliderThumb aria-label={label} className="sdk-slider-thumb"/></SliderTrack></SliderControl></Slider></div>}
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
-function initial(){try{const raw=localStorage.getItem('geode-studio-v1');if(raw){const p=JSON.parse(raw);if(presets[p.mineral as Mineral]&&Number.isFinite(p.seed)){const next={...defaults,...p};for(const k of ['density','crystalSize','roughness','opening','thickness','elongation'] as const) next[k]=clamp(Number(next[k])||0,0,100);next.layers=clamp(Number(next.layers)||7,1,12);return next as Settings}}}catch{}return defaults}
+function initial(){try{const raw=localStorage.getItem('geode-studio-v1');if(raw){const p=JSON.parse(raw);if(presets[p.mineral as Mineral]&&Number.isFinite(p.seed)){const next={...defaults,...p};for(const k of ['occlusion','density','crystalSize','roughness','opening','thickness','elongation'] as const) next[k]=clamp(Number(next[k])||0,0,100);next.layers=clamp(Number(next.layers)||7,1,12);return next as Settings}}}catch{}return defaults}
 function App(){
  const [settings,setSettings]=useState<Settings>(initial),[view,setView]=useState<View>('open'),[wire,setWire]=useState(false),[spin,setSpin]=useState(false),[lighting,setLighting]=useState('studio'),[reset,setReset]=useState(0),[expanded,setExpanded]=useState(false),[exporting,setExporting]=useState(false),[copied,setCopied]=useState(false),[notice,setNotice]=useState(''),[seedText,setSeedText]=useState(String(settings.seed));
  const groupRef=useRef<THREE.Group>(null),canvasRef=useRef<HTMLCanvasElement>(null),viewerRef=useRef<HTMLDivElement>(null)
@@ -74,6 +81,7 @@ function App(){
  <section className="controls-section seed-section min-w-0"><div className="section-title">Generation seed</div><div className="seed-row"><input aria-label="Generation seed" type="number" min={0} max={2147483647} value={seedText} onChange={e=>setSeedText(e.target.value)} onBlur={setSeed} onKeyDown={e=>{if(e.key==='Enter'){setSeed();e.currentTarget.blur()}}}/><Button title="Copy seed" className="icon-btn" onClick={copySeed}>{copied?<Check size={17}/>:<Copy size={17}/>}</Button><Button title="Randomize seed" className="icon-btn" onClick={generate}><Shuffle size={17}/></Button></div></section>
  <section className="controls-section"><div className="section-title"><Gem size={15}/> Crystal growth</div><Range label="Density" value={settings.density} min={5} onChange={v=>change('density',v)}/><Range label="Crystal size" value={settings.crystalSize} min={5} onChange={v=>change('crystalSize',v)}/></section>
  <section className="controls-section"><div className="section-title"><Layers3 size={15}/> Rock formation</div><Range label="Mineral bands" value={settings.layers} min={1} max={12} unit="" onChange={v=>change('layers',v)}/><Range label="Surface roughness" value={settings.roughness} onChange={v=>change('roughness',v)}/><Range label="Cavity opening" value={settings.opening} min={10} onChange={v=>change('opening',v)}/><Range label="Shell thickness" value={settings.thickness} min={5} max={65} onChange={v=>change('thickness',v)}/><Range label="Elongation" value={settings.elongation} onChange={v=>change('elongation',v)}/></section>
+ <section className="controls-section"><div className="section-title"><Sun size={15}/> Lighting</div><Range label="Ambient occlusion" value={settings.occlusion} onChange={v=>change('occlusion',v)}/></section>
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
  <div className="viewer-top"><div className="specimen-title min-w-0"><div className="eyebrow"><span className="live-dot"/> PROCEDURAL SPECIMEN</div><h2>{mineral.name} Geode</h2><p>{mineral.formula}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>

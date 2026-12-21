@@ -1,15 +1,17 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import * as THREE from 'three'
+import {floorHeight,orientation,minElevation,maxElevation} from './ground'
 import {createGeode,crystalGeometry,type Settings} from './geode'
 
 type Props={settings:Settings;view:'open'|'closed'|'shell';wire:boolean;spin:boolean;lighting:string;reset:number;canvasRef:React.RefObject<HTMLCanvasElement|null>;groupRef:React.RefObject<THREE.Group|null>}
 export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,groupRef}:Props){
  const ref=useRef<HTMLCanvasElement>(null),drag=useRef<{x:number;y:number}|null>(null)
- const [angle,setAngle]=useState([-.12,.15]),[zoom,setZoom]=useState(1);
- const data=useMemo(()=>createGeode(settings,true),[settings]),crystal=useMemo(()=>crystalGeometry(settings.mineral),[settings.mineral])
- useEffect(()=>{setAngle([-.12,.15]);setZoom(1)},[reset])
+ const [angle,setAngle]=useState([.17,.08]),[zoom,setZoom]=useState(1);
+ const data=useMemo(()=>createGeode(settings,true),[settings]),crystal=useMemo(()=>crystalGeometry(settings.mineral,settings.occlusion),[settings.mineral,settings.occlusion])
+ useEffect(()=>{setAngle([.17,.08]);setZoom(1)},[reset])
  useEffect(()=>{if(!spin)return;const id=setInterval(()=>setAngle(a=>[a[0],a[1]+.018]),100);return()=>clearInterval(id)},[spin])
  useEffect(()=>{if(ref.current)canvasRef.current=ref.current},[canvasRef])
+ const floor=useMemo(()=>floorHeight(view==='closed'?data.closed:data.shell),[view,data])
  const group=useMemo(()=>{const g=new THREE.Group(),rockMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9}),crystalMaterial=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.22,clearcoat:1});
   if(view==='closed')g.add(new THREE.Mesh(data.closed,rockMaterial));else{for(const geo of [data.shell,data.cavity,data.rim])g.add(new THREE.Mesh(geo,rockMaterial));if(view==='open'){const inst=new THREE.InstancedMesh(crystal,crystalMaterial,data.crystals.length);data.crystals.forEach((c,i)=>{inst.setMatrixAt(i,c.matrix);inst.setColorAt(i,c.color)});g.add(inst)}}return g
  },[data,crystal,view])
@@ -18,7 +20,19 @@ export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,g
   const canvas=ref.current;if(!canvas)return;const ctx=canvas.getContext('2d');if(!ctx)return;
   const draw=()=>{
    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpi=Math.min(devicePixelRatio,1.4);canvas.width=w*dpi;canvas.height=h*dpi;ctx.setTransform(dpi,0,0,dpi,0,0);ctx.clearRect(0,0,w,h)
-   const transform=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(angle[0],angle[1],-.12)),scale=Math.min(w,h)*.208*zoom;
+   const transform=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(angle[0],angle[1],0)).multiply(new THREE.Matrix4().makeRotationFromEuler(orientation)),scale=Math.min(w,h)*.19*zoom;
+   // Project the same horizontal plane and its contact shadow into camera space.
+   const elevation=angle[0], horizon=h/2-6.9*scale*Math.tan(elevation)
+   const start=Math.max(0,horizon)
+   const gradient=ctx.createLinearGradient(0,start,0,h)
+   gradient.addColorStop(0,'#1c211d');gradient.addColorStop(1,'#41483f')
+   ctx.fillStyle=gradient;ctx.fillRect(0,start,w,h-start)
+   const d=6.9/(6.9-floor*Math.sin(elevation))
+   const center=h/2-floor*Math.cos(elevation)*scale*d
+   ctx.save();ctx.translate(w/2,center);ctx.scale(scale*d,scale*d*(Math.sin(elevation)-floor/6.9)*d)
+   const shadow=ctx.createRadialGradient(0,0,0,0,0,2.1)
+   shadow.addColorStop(0,'#050705ee');shadow.addColorStop(.45,'#080a08a0');shadow.addColorStop(1,'#080a0800')
+   ctx.fillStyle=shadow;ctx.fillRect(-2.1,-2.1,4.2,4.2);ctx.restore()
    type Face={a:number[];b:number[];c:number[];z:number;fill:string};const faces:Face[]=[];
    const light=new THREE.Vector3(-.5,.85,1).normalize(),p0=new THREE.Vector3(),p1=new THREE.Vector3(),p2=new THREE.Vector3(),n=new THREE.Vector3(),q=new THREE.Vector3(),col=new THREE.Color();
    const add=(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,tint?:THREE.Color,gem=false)=>{
@@ -32,6 +46,6 @@ export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,g
    faces.sort((a,b)=>a.z-b.z);ctx.lineJoin='round';for(const f of faces){ctx.beginPath();ctx.moveTo(f.a[0],f.a[1]);ctx.lineTo(f.b[0],f.b[1]);ctx.lineTo(f.c[0],f.c[1]);ctx.closePath();ctx.fillStyle=f.fill;ctx.strokeStyle=wire?'#a4b39b':f.fill;ctx.lineWidth=wire?.6:.65;if(!wire)ctx.fill();ctx.stroke()}
   };
   const id=requestAnimationFrame(draw),observer=new ResizeObserver(draw);observer.observe(canvas);return()=>{cancelAnimationFrame(id);observer.disconnect()}
- },[data,crystal,angle,zoom,view,wire,lighting])
- return <><canvas ref={ref} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" aria-label="Interactive software-rendered geode" onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{const d=drag.current;if(!d)return;setAngle(a=>[a[0]+(e.clientY-d.y)*.008,a[1]+(e.clientX-d.x)*.008]);drag.current={x:e.clientX,y:e.clientY}}} onPointerUp={()=>{drag.current=null}} onPointerCancel={()=>{drag.current=null}} onWheel={e=>setZoom(v=>THREE.MathUtils.clamp(v-e.deltaY*.001,0.65,2.1))}/><span className="software-label">Software 3D preview</span></>
+ },[data,crystal,angle,zoom,view,wire,lighting,floor])
+ return <><canvas ref={ref} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" aria-label="Interactive software-rendered geode" onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{const d=drag.current;if(!d)return;setAngle(a=>[THREE.MathUtils.clamp(a[0]+(e.clientY-d.y)*.008,minElevation,maxElevation),a[1]+(e.clientX-d.x)*.008]);drag.current={x:e.clientX,y:e.clientY}}} onPointerUp={()=>{drag.current=null}} onPointerCancel={()=>{drag.current=null}} onWheel={e=>setZoom(v=>THREE.MathUtils.clamp(v-e.deltaY*.001,0.65,2.1))}/><span className="software-label">Software 3D preview</span></>
 }

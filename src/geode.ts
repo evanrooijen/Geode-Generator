@@ -1,7 +1,8 @@
 import * as THREE from 'three'
+import {shadeSurface, shadeCrystals} from './occlusion.ts'
 
 export type Mineral = 'amethyst'|'quartz'|'citrine'|'celestite'|'calcite'|'agate'
-export type Settings = { mineral: Mineral; seed: number; density: number; crystalSize: number; layers: number; roughness: number; opening: number; elongation: number; thickness: number }
+export type Settings = { mineral: Mineral; seed: number; occlusion: number; density: number; crystalSize: number; layers: number; roughness: number; opening: number; elongation: number; thickness: number }
 export const presets: Record<Mineral,{name:string; formula:string; description:string; color:string; dark:string; light:string; rock:string; bands:string[]; shape:number; aspect:number}> = {
   amethyst:{name:'Amethyst',formula:'SiO₂ · Quartz',description:'Violet quartz with pointed, lustrous hexagonal crystals and a pale agate rind.',color:'#a875ce',dark:'#432255',light:'#e5cbfa',rock:'#625b52',bands:['#645f55','#898579','#c0bdb0','#d3c4b8','#9c819d','#756478','#c8b3cc'],shape:6,aspect:2.2},
   quartz:{name:'Quartz',formula:'SiO₂ · Quartz',description:'Milky to clear, elongated prismatic crystals with silvery highlights.',color:'#d2dce0',dark:'#607378',light:'#f9ffff',rock:'#77736b',bands:['#6a655d','#a29d91','#c9c4b7','#e4dfd6','#a5b3b4','#d9e3de'],shape:6,aspect:2.7},
@@ -10,7 +11,7 @@ export const presets: Record<Mineral,{name:string; formula:string; description:s
   calcite:{name:'Calcite',formula:'CaCO₃ · Carbonate',description:'Blush and ivory rhombohedral crystals with distinct angular faces.',color:'#d9a695',dark:'#885a55',light:'#ffded2',rock:'#87756d',bands:['#81736b','#b2998b','#e2c7b6','#c59183','#f0cbb6','#bc9082'],shape:4,aspect:1.2},
   agate:{name:'Agate',formula:'SiO₂ · Chalcedony',description:'Flowing blue-gray mineral bands surrounding a fine druzy quartz cavity.',color:'#81b0bd',dark:'#365965',light:'#d9f4f4',rock:'#5e6a66',bands:['#587273','#bcc7ba','#385769','#b7d2ca','#557d91','#d4e5e6','#709fab','#294a63'],shape:6,aspect:0.85}
 }
-export const defaults: Settings={mineral:'amethyst',seed:42819,density:72,crystalSize:48,layers:7,roughness:38,opening:72,elongation:15,thickness:27}
+export const defaults: Settings={mineral:'amethyst',seed:42819,occlusion:65,density:72,crystalSize:48,layers:7,roughness:38,opening:72,elongation:15,thickness:27}
 export function random(seed:number){let a=seed>>>0;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
 function hash(x:number,y:number,z:number,seed:number){let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,1442695041)+Math.imul(seed,1274126177);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295}
 const fade=(x:number)=>x*x*(3-2*x)
@@ -63,12 +64,22 @@ export function createGeode(s:Settings,software=false){
   }
   // The closed view shares the same exterior noise field.
   const closed=meshGrid(software?64:176,software?48:140,(u,v)=>{const phi=u*Math.PI*2,p=point(phi,.0001+v*(Math.PI-.0002),0);return {p,c:rockColor.clone().multiplyScalar(.65+.65*noise(p.x*14,p.y*14,p.z*14,seed+44))}})
+  const strength = s.occlusion / 100
+  shadeSurface(shell, software ? 64 : 176, strength)
+  shadeSurface(closed, software ? 64 : 176, strength)
+  shadeSurface(cavity, software ? 64 : 156, strength, true)
+  shadeCrystals(crystals, strength)
   return {shell,cavity,rim,closed,crystals}
 }
-export function crystalGeometry(mineral:Mineral){
+export function crystalGeometry(mineral:Mineral,occlusion=0){
   const sides=presets[mineral].shape,positions:number[]=[],colors:number[]=[];
   const add=(a:number[],b:number[],c:number[],ca:number,cb:number,cc:number)=>{positions.push(...a,...b,...c);colors.push(ca,ca,ca,cb,cb,cb,cc,cc,cc)}
   const ring=(i:number,y:number,r:number)=>{const a=i/sides*Math.PI*2;return [Math.cos(a)*r,y+(mineral==='calcite'?Math.sin(a)*.14:0),Math.sin(a)*r]}
   for(let i=0;i<sides;i++){const j=(i+1)%sides,a=ring(i,0,.92),b=ring(j,0,.92),c=ring(i,.72,1),d=ring(j,.72,1),e=ring(i,1,mineral==='calcite'?.52:mineral==='celestite'?.25:0),f=ring(j,1,mineral==='calcite'?.52:mineral==='celestite'?.25:0);add(a,c,b,.53,.9,.53);add(b,c,d,.53,.9,.9);add(c,e,d,.9,1,.9);if(mineral==='calcite'||mineral==='celestite'){add(d,e,f,.9,1,1);add(e,[0,1,0],f,1,1,1)}}
+  // Crystal bases are enclosed by the substrate. Keep exposed tips bright.
+  for(let i=0;i<positions.length;i+=3){
+    const light=1-.78*(occlusion/100)*Math.pow(1-THREE.MathUtils.clamp(positions[i+1],0,1),2)
+    for(let j=0;j<3;j++) colors[i+j]*=light
+  }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();return g
 }

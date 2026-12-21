@@ -17,3 +17,5 @@ The geometry engine is in `src/geode.ts`. It approximates geological specimens w
 ## Deploy
 
 Import this repository into Vercel as a Vite project. The build command is `npm run build` and the output directory is `dist`. No backend or environment variables are required.
+
+Ambient occlusion defaults to 65%. Set it to zero under Lighting to disable it. The generator estimates surface horizons and nearby crystal coverage in object space and bakes the shading into vertex and instance colors. The studio floor follows the lowest rotated shell vertex and stays out of the GLB export. Both cameras orbit above the horizontal plane.
