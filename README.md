@@ -1,6 +1,6 @@
 # Geode Studio
 
-A client-side procedural 3D geode generator built with TypeScript, React, React Three Fiber and Three.js.
+A client-side procedural 3D geode generator built with TypeScript, React, React Three Fiber Three.js, Tailwind CSS, and UI SDK.
 
 ## Development
 
@@ -12,7 +12,7 @@ npm run build
 
 Features six mineral presets, reproducible numeric seeds, procedural shell and cavity geometry, adjustable concentric bands and crystal growth, orbit and lighting controls, PNG capture, and GLB export. Preferences are stored locally in the browser.
 
-The geometry engine is in `src/geode.ts`. It approximates geological specimens with seeded noise and stratified crystal placement rather than simulating actual mineral formation. Rendering requires WebGL.
+The geometry engine is in `src/geode.ts`. It approximates geological specimens with seeded noise and stratified crystal placement rather than simulating actual mineral formation. WebGL is used when available; otherwise a reduced-resolution software 3D renderer is available.
 
 ## Deploy
 
