@@ -28,8 +28,9 @@ for(const forceWebGL of [false,true]){
    nodes.lightsNode=renderer.lighting.createNode([new T.DirectionalLight()])
    nodes.build()
    assert.match(nodes.fragmentShader,/vInstanceColor/)
-   assert.match(nodes.fragmentShader,/transmission/i)
+   if(mineral==="pyrite"){assert.equal(crystal.material.metalness,1);assert.equal(crystal.material.transmission,0)}
+   else assert.match(nodes.fragmentShader,/transmission/i)
    assert.doesNotMatch(nodes.fragmentShader,/NaN|undefined/)
  }
- console.log('All six crystal shaders generated')
+ console.log('All nine crystal shaders generated')
 }

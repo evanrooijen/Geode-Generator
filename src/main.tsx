@@ -1,4 +1,4 @@
-import {crystalMaterial} from './crystal'
+import {crystalMaterial,portableCrystal} from './crystal'
 import {WebGPURenderer, PMREMGenerator} from 'three/webgpu'
 import {createStone} from './stone'
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,Suspense} from 'react'
@@ -128,6 +128,23 @@ function MineralSample({id}:{id:Mineral}){
    const w=h/(aspect+1.5),t=-h*(id==='calcite'?.86:.64)
    ctx.save();ctx.translate(x,y);ctx.rotate((x-90)*.007+(rand()-.5)*.8)
    ctx.globalAlpha=.72+rand()*.28
+   if(id==='pyrite'){
+    facet(dark,-w,t,0,-h,w,t,0,0)
+    facet(light,-w,t,0,-h,w*.2,t*.69)
+    facet(color,0,-h,w,t,w*.2,t*.69)
+    facet(color,-w,t,w*.2,t*.69,0,0)
+    ctx.restore()
+    continue
+   }
+   if(id==='fluorite'||id==='vanadinite'){
+    const top=-h*.82
+    facet(dark,-w,top,w,top,w,0,0,h*.09,-w,0)
+    facet(color,-w,top,0,-h*.67,0,h*.09,-w,0)
+    if(id==='fluorite')facet(light,-w,top,0,-h,w,top,0,-h*.67)
+    else facet(light,-w,top,-w*.5,-h,w*.5,-h,w,top,w*.5,-h*.67,-w*.5,-h*.67)
+    ctx.restore()
+    continue
+   }
    facet(dark,-w,0,-w,t,0,-h,w,t,w,0)
    facet(color,-w,0,-w,t,w*.2,t*.83,0,0)
    facet(light,-w,t,0,-h,w*.2,t*.83)
@@ -206,7 +223,7 @@ function App(){
  const saveImage=()=>{capture.current?.();canvasRef.current?.toBlob(b=>{if(b){download(b,`geode-${settings.mineral}-${settings.seed}.png`);setNotice('Image saved')}},'image/png')}
  const saveModel=async()=>{if(!groupRef.current)return;setExporting(true);try{const specimen=groupRef.current.clone()
  const rock=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95})
- const crystal=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.19,ior:1.54})
+ const crystal=new THREE.MeshPhysicalMaterial(portableCrystal(settings.mineral))
  specimen.traverse(obj=>{if(obj instanceof THREE.Mesh && obj.material.isNodeMaterial)obj.material=obj instanceof THREE.InstancedMesh?crystal:rock})
  const result=await new GLTFExporter().parseAsync(specimen,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
  const copySeed=async()=>{try{await navigator.clipboard.writeText(String(settings.seed));setCopied(true);setTimeout(()=>setCopied(false),1500)}catch{setNotice('Select the seed field to copy it')}}

@@ -68,7 +68,7 @@ h1{font-size:1.32rem;letter-spacing:-.035em;font-weight:650}h1 span{color:var(--
  .viewer-top{top:14px;left:14px;right:14px}.specimen-title h2{font-size:1.2rem}.specimen-title p{font-size:.8125rem;margin-top:2px}
  .viewer-bottom{bottom:10px;right:10px}.viewer-tools{bottom:10px;left:10px;padding:2px;gap:0}.viewer-tools button{width:39px;height:38px}.lighting{height:44px}
  .software-label{display:none}.view-tabs button{padding:0 9px;font-size:.8125rem}
- .side-heading{height:52px}.controls-section{margin-top:14px}.presets{grid-template-columns:repeat(6,1fr)}.panel-tabs{margin-top:12px}.panel-tabs button{flex:1}
+ .side-heading{height:52px}.controls-section{margin-top:14px}.presets{grid-template-columns:repeat(3,1fr)}.panel-tabs{margin-top:12px}.panel-tabs button{flex:1}
  .section-title{margin-bottom:8px}.range{margin-bottom:12px}.sdk-slider-control{height:32px}
 }
 @media(max-width:600px){

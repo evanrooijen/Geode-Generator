@@ -1,3 +1,4 @@
+import {portableCrystal} from './crystal'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import * as THREE from 'three'
 import {floorHeight,orientation,minElevation,maxElevation} from './ground'
@@ -8,7 +9,7 @@ export function SoftwareView({onReady,settings,view,wire,spin,lighting,reset,can
  const ref=useRef<HTMLCanvasElement>(null),drag=useRef<{x:number;y:number}|null>(null)
  const [angle,setAngle]=useState([.17,.08]),[zoom,setZoom]=useState(1);
  const data=useMemo(()=>createGeode(settings,true),[settings])
- const batches=useMemo(()=>crystalBatches(data,settings,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.22})),[data,settings])
+ const batches=useMemo(()=>crystalBatches(data,settings,new THREE.MeshPhysicalMaterial(portableCrystal(settings.mineral))),[data,settings])
  useEffect(()=>()=>{batches[0].material.dispose();batches.forEach(m=>{m.geometry.dispose();m.dispose()})},[batches])
  useEffect(()=>{setAngle([.17,.08]);setZoom(1)},[reset])
  useEffect(()=>{if(!spin)return;const id=setInterval(()=>setAngle(a=>[a[0],a[1]+.018]),100);return()=>clearInterval(id)},[spin])
@@ -81,7 +82,7 @@ export function SoftwareView({onReady,settings,view,wire,spin,lighting,reset,can
     const pos=geo.attributes.position,colors=geo.attributes.color,ix=geo.index,combined=new THREE.Matrix4().multiplyMatrices(transform,matrix),length=ix?ix.count:pos.count;
     const project=(v:THREE.Vector3)=>{const d=6.9/(6.9-v.z);const ratio=wire?1:dpi;return [(w/2+v.x*scale*d)*ratio,(h/2-v.y*scale*d)*ratio,1/(6.9-v.z)]};
     for(let i=0;i<length;i+=3){const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2;p0.fromBufferAttribute(pos,a).applyMatrix4(combined);p1.fromBufferAttribute(pos,b).applyMatrix4(combined);p2.fromBufferAttribute(pos,c).applyMatrix4(combined);n.subVectors(p1,p0).cross(q.subVectors(p2,p0)).normalize();if(n.z<-.09)continue;const lum=Math.max(0,n.dot(light)),ambient=lighting==='dramatic'?.29:.48,brightness=ambient+lum*(gem?.85:.68);
-     col.setRGB((colors.getX(a)+colors.getX(b)+colors.getX(c))/3,(colors.getY(a)+colors.getY(b)+colors.getY(c))/3,(colors.getZ(a)+colors.getZ(b)+colors.getZ(c))/3);if(tint)col.multiply(tint);col.multiplyScalar(brightness);if(gem){const spec=Math.pow(Math.max(0,n.z*.76+n.y*.5-n.x*.25),12);col.lerp(new THREE.Color('#fff5ed'),spec*.48)}if(!wire)paint(project(p0),project(p1),project(p2),col.getHex(),geo===data.shell||geo===data.closed);else faces.push({a:project(p0),b:project(p1),c:project(p2),z:(p0.z+p1.z+p2.z)/3,fill:'#'+col.getHexString()});
+     col.setRGB((colors.getX(a)+colors.getX(b)+colors.getX(c))/3,(colors.getY(a)+colors.getY(b)+colors.getY(c))/3,(colors.getZ(a)+colors.getZ(b)+colors.getZ(c))/3);if(tint)col.multiply(tint);col.multiplyScalar(brightness);if(gem){const spec=Math.pow(Math.max(0,n.z*.76+n.y*.5-n.x*.25),12);col.lerp(new THREE.Color(settings.mineral==='pyrite'?'#ffedab':'#fff5ed'),spec*(settings.mineral==='pyrite'?.86:.48))}if(!wire)paint(project(p0),project(p1),project(p2),col.getHex(),geo===data.shell||geo===data.closed);else faces.push({a:project(p0),b:project(p1),c:project(p2),z:(p0.z+p1.z+p2.z)/3,fill:'#'+col.getHexString()});
     }
    };
    const identity=new THREE.Matrix4();if(view==='closed')add(data.closed,identity);else{add(data.shell,identity);add(data.cavity,identity);add(data.rim,identity);if(view==='open')for(const c of data.crystals)add(batches[c.variant].geometry,c.matrix,c.color,true)}

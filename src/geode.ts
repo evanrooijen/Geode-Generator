@@ -2,7 +2,7 @@ import {surface as curvedSurface} from './surface.ts'
 import * as THREE from 'three'
 import {shadeSurface, shadeCrystals} from './occlusion.ts'
 
-export type Mineral = 'amethyst'|'quartz'|'citrine'|'celestite'|'calcite'|'agate'
+export type Mineral = 'amethyst'|'quartz'|'citrine'|'celestite'|'calcite'|'agate'|'fluorite'|'pyrite'|'vanadinite'
 export type Settings = { mineral: Mineral; seed: number; occlusion: number; density: number; crystalSize: number; layers: number; roughness: number; opening: number; elongation: number; thickness: number }
 export const presets: Record<Mineral,{name:string; formula:string; description:string; color:string; dark:string; light:string; rock:string; bands:string[]; shape:number; aspect:number}> = {
   amethyst:{name:'Amethyst',formula:'SiO₂ · Quartz',description:'Violet quartz with pointed, lustrous hexagonal crystals and a pale agate rind.',color:'#a875ce',dark:'#432255',light:'#e5cbfa',rock:'#625b52',bands:['#645f55','#898579','#c0bdb0','#d3c4b8','#9c819d','#756478','#c8b3cc'],shape:6,aspect:2.2},
@@ -10,7 +10,10 @@ export const presets: Record<Mineral,{name:string; formula:string; description:s
   citrine:{name:'Citrine',formula:'SiO₂ · Quartz',description:'Golden honey-colored quartz crystals against warm earthy bands.',color:'#d6a64d',dark:'#77451e',light:'#ffdf9a',rock:'#80694b',bands:['#79634c','#b59774','#d9c6a0','#ac7846','#edc58b','#bc8e52'],shape:6,aspect:2.0},
   celestite:{name:'Celestite',formula:'SrSO₄ · Sulfate',description:'Delicate sky-blue crystals with wide, angular orthorhombic faces.',color:'#8cb9d4',dark:'#375b7d',light:'#e3f5ff',rock:'#817f73',bands:['#7c7b73','#aaa69b','#d8d6ca','#bccfd4','#8ca8b7','#d6e5e9'],shape:4,aspect:1.55},
   calcite:{name:'Calcite',formula:'CaCO₃ · Carbonate',description:'Blush and ivory rhombohedral crystals with distinct angular faces.',color:'#d9a695',dark:'#885a55',light:'#ffded2',rock:'#87756d',bands:['#81736b','#b2998b','#e2c7b6','#c59183','#f0cbb6','#bc9082'],shape:4,aspect:1.2},
-  agate:{name:'Agate',formula:'SiO₂ · Chalcedony',description:'Flowing blue-gray mineral bands surrounding a fine druzy quartz cavity.',color:'#81b0bd',dark:'#365965',light:'#d9f4f4',rock:'#5e6a66',bands:['#587273','#bcc7ba','#385769','#b7d2ca','#557d91','#d4e5e6','#709fab','#294a63'],shape:6,aspect:0.85}
+  agate:{name:'Agate',formula:'SiO₂ · Chalcedony',description:'Flowing blue-gray mineral bands surrounding a fine druzy quartz cavity.',color:'#81b0bd',dark:'#365965',light:'#d9f4f4',rock:'#5e6a66',bands:['#587273','#bcc7ba','#385769','#b7d2ca','#557d91','#d4e5e6','#709fab','#294a63'],shape:6,aspect:0.85},
+  fluorite:{name:'Fluorite',formula:'CaF₂ · Halide',description:'Translucent mint-green cubes with pale edges on a violet-gray lining.',color:'#54c69b',dark:'#164941',light:'#c3ffe3',rock:'#565c58',bands:['#474841','#87877d','#c1bbb6','#897998','#575b70','#478879'],shape:4,aspect:1.55},
+  pyrite:{name:'Pyrite',formula:'FeS₂ · Sulfide',description:'Brassy octahedra with metallic faces and fine striations against charcoal stone.',color:'#d2ae58',dark:'#685129',light:'#fff0af',rock:'#444641',bands:['#37362e','#625845','#998a67','#4e493e','#272927','#766441'],shape:4,aspect:2},
+  vanadinite:{name:'Vanadinite',formula:'Pb₅(VO₄)₃Cl · Vanadate',description:'Short, flat-topped hexagonal crystals in vermilion and burnt orange on sandy stone.',color:'#de4221',dark:'#7c1d12',light:'#ff9863',rock:'#977257',bands:['#744633','#b07852','#dfc39e','#f3dfb9','#b77645','#9a3822'],shape:6,aspect:1.18}
 }
 export const defaults: Settings={mineral:'amethyst',seed:42819,occlusion:65,density:72,crystalSize:48,layers:7,roughness:38,opening:72,elongation:15,thickness:27}
 export function random(seed:number){let a=seed>>>0;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
@@ -159,7 +162,9 @@ export function createGeode(s:Settings,software=false){
     obj.position.copy(p).addScaledVector(dir,-Math.min(.035,length*.23))
     obj.quaternion.setFromUnitVectors(up,dir)
     obj.rotateY(rng()*Math.PI*2)
-    obj.scale.set(radius,length,radius*(s.mineral==='celestite'?.52+rng()*.24:.8+rng()*.35))
+    // Keep square cross sections on cubes and octahedra.
+    const square=s.mineral==='fluorite'||s.mineral==='pyrite'
+    obj.scale.set(radius,length,square?radius:radius*(s.mineral==='celestite'?.52+rng()*.24:.8+rng()*.35))
     obj.updateMatrix()
     const color=deep.clone().lerp(baseColor,.5+rng()*.48).lerp(light,rng()*(micro?.55:.25))
     const variant=rng()<.1+(1-room)*.32?2:rng()<.5?1:0
@@ -177,12 +182,15 @@ export function createGeode(s:Settings,software=false){
 export function crystalGeometry(mineral:Mineral,occlusion=0,variant=0){
   const sides=presets[mineral].shape,positions:number[]=[],colors:number[]=[]
   const calcite=mineral==='calcite', tabular=mineral==='celestite', broken=variant===2
-  const shoulder=calcite?.83:tabular?.76:mineral==='agate'?.46:variant===1?.59:.71
-  const cap=broken?.83:calcite?.96:tabular?.63:0
+  const cube=mineral==='fluorite', barrel=mineral==='vanadinite'
+  const shoulder=cube?.96:barrel?.86:calcite?.83:tabular?.76:mineral==='agate'?.46:variant===1?.59:.71
+  const cap=cube?(broken?.72:.94):barrel?(broken?.68:variant===1?.96:.84):broken?.83:calcite?.96:tabular?.63:0
   const ring=(i:number,y:number,r:number)=>{
     const a=2*Math.PI*(i%sides)/sides
     const x=Math.cos(a)*r,z=Math.sin(a)*r
     const slope=calcite?.18*x+.12*z:broken?.16*x-.07*z:0
+    if(mineral==='pyrite')return [x,y,z]
+    if(cube||barrel)return [x,y+y*slope,z]
     return [x+(calcite?.34:.08)*y,y+y*slope,z+(variant===1?-.13:.04)*y]
   }
   function face(a:number[],b:number[],c:number[]){
@@ -194,7 +202,18 @@ export function crystalGeometry(mineral:Mineral,occlusion=0,variant=0){
     }
   }
   for(let i=0;i<sides;i++){
-    const a=ring(i,0,.91), b=ring(i+1,0,.91)
+    if(mineral==='pyrite'){
+      const waist=variant===1?.44:.5
+      const a=ring(i,waist,1),b=ring(i+1,waist,1)
+      face(a,b,[0,0,0])
+      if(broken){
+        const c=ring(i,.86,.27),d=ring(i+1,.86,.27)
+        face(a,c,b);face(b,c,d);face(c,[0,.86,0],d)
+      }else face(a,[0,1,0],b)
+      continue
+    }
+    const base=cube||barrel?1:.91
+    const a=ring(i,0,base), b=ring(i+1,0,base)
     const c=ring(i,shoulder,1), d=ring(i+1,shoulder,1)
     const e=ring(i,1,cap), f=ring(i+1,1,cap)
     face(a,c,b);face(b,c,d);face(a,b,[0,0,0])

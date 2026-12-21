@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import {createGeode,defaults,presets} from './src/geode.ts'
+import {createGeode,crystalGeometry,defaults,presets} from './src/geode.ts'
 import {floorHeight,orientation,minElevation,maxElevation} from './src/ground.ts'
 import {Vector3} from 'three'
 for (const software of [true,false]) {
  for (const [i,mineral] of Object.keys(presets).entries()) {
-  const settings={...defaults,mineral,seed:1234+i,elongation:i*20}
+  const settings={...defaults,mineral,seed:1234+i,elongation:(i%6)*20}
   const a=createGeode({...settings,occlusion:0},software)
   const b=createGeode({...settings,occlusion:100},software)
   for(const key of ['shell','closed','cavity']){
@@ -28,7 +28,7 @@ for (const software of [true,false]) {
   }
  }
 }
-console.log('All six minerals passed at both mesh resolutions')
+console.log('All nine minerals passed at both mesh resolutions')
 
 // Validate watertight geometry across the hard material seams by position.
 function validateSurface(parts){
@@ -77,3 +77,15 @@ for(const seed of [0,42819,2147483647]){
  assert.deepEqual(g.crystals.map(c=>c.matrix.elements),full.crystals.map(c=>c.matrix.elements))
 }
 console.log('Maximum weathering preserves wall thickness and matching crystal placements')
+for(const mineral of ['fluorite','pyrite','vanadinite']){
+ for(const variant of [0,1,2]){
+  const crystal=crystalGeometry(mineral,65,variant)
+  const {position,normal}=crystal.attributes
+  crystal.setIndex(Array.from({length:position.count},(_,i)=>i))
+  validateSurface([crystal])
+  for(let i=0;i<normal.count;i++){
+   assert.ok(new Vector3().fromBufferAttribute(normal,i).length()>.99)
+  }
+ }
+}
+console.log('New mineral crystal variants have closed meshes and valid face normals')

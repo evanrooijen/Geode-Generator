@@ -10,7 +10,7 @@ npm run dev
 npm run build
 ```
 
-Features six mineral presets, reproducible numeric seeds, procedural shell and cavity geometry, adjustable concentric bands and crystal growth, orbit and lighting controls, PNG capture, and GLB export. Preferences are stored locally in the browser.
+Features nine mineral presets, reproducible numeric seeds, procedural shell and cavity geometry, adjustable concentric bands and crystal growth, orbit and lighting controls, PNG capture, and GLB export. Preferences are stored locally in the browser.
 
 The geometry engine is in `src/geode.ts`. Seeded crystal families grow in three passes. A clearance estimate shortens competing crystals. Domain-warped ridges and cellular fractures displace the exterior while preserving the cavity. These are visual approximations of mineral formation. The Three.js WebGPURenderer prefers WebGPU and falls back to WebGL 2. Both backends use the same Three Shading Language (TSL) material in `src/stone.ts` for grain, pores, roughness and normal detail. The crystal shader in `src/crystal.ts` adds color zoning, inclusions, and mineral-specific transmission. Without either backend a reduced-resolution software preview is available. GLB exports use vertex colors and portable PBR materials without the procedural TSL effects. Run `node scene.test.mjs` to check seeded growth and mesh seams. Run `node shader.test.mjs` with Node 24 to check both shader targets.
 
