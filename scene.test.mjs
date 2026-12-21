@@ -26,3 +26,37 @@ for (const software of [true,false]) {
  }
 }
 console.log('All six minerals passed at both mesh resolutions')
+
+// Validate watertight geometry across the hard material seams by position.
+function validateSurface(parts){
+ const edges=new Map()
+ const ids=new Map()
+ for(const mesh of parts){
+  const pos=mesh.attributes.position
+  const indices=mesh.index.array
+  const verts=Array.from({length:pos.count},(_,i)=>{
+   const key=new Vector3().fromBufferAttribute(pos,i).toArray().map(x=>Math.round(x*1e6)).join(',')
+   if(!ids.has(key))ids.set(key,ids.size)
+   return ids.get(key)
+  })
+  for(let i=0;i<indices.length;i+=3){
+   for(let j=0;j<3;j++){
+    const a=verts[indices[i+j]],b=verts[indices[i+(j+1)%3]]
+    assert.notEqual(a,b)
+    const key=Math.min(a,b)*1000000+Math.max(a,b)
+    const pair=edges.get(key)??[0,0]
+    pair[a<b?0:1]++
+    edges.set(key,pair)
+   }
+  }
+ }
+ for(const [a,b] of edges.values())assert.ok(a===1&&b===1,'unpaired or inconsistently wound edge')
+}
+for(const software of [true,false]){
+ for(const opening of [10,72,100]){
+  const g=createGeode({...defaults,opening},software)
+  validateSurface([g.shell,g.rim,g.cavity])
+  validateSurface([g.closed])
+ }
+}
+console.log('Closed rock and cutaway are watertight at all tested opening sizes')

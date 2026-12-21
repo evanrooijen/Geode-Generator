@@ -1,3 +1,4 @@
+import {stoneFinish} from './stone'
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,Suspense} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Canvas,useThree} from '@react-three/fiber'
@@ -32,8 +33,8 @@ function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wir
  </mesh>
  <ContactShadows position={[0,floor+.003,0]} opacity={.65} scale={11} blur={2.6} far={4} resolution={256} frames={1} key={floor+':'+view}/>
  <group ref={groupRef} rotation={orientation} position={[0,.22,0]}>
- {view==='closed'?<mesh geometry={data.closed} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={.96} wireframe={wire}/></mesh>:<>
-  <mesh geometry={data.shell} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={.97} wireframe={wire}/></mesh>
+ {view==='closed'?<mesh geometry={data.closed} castShadow receiveShadow><meshStandardMaterial vertexColors onBeforeCompile={stoneFinish} roughness={.95} wireframe={wire}/></mesh>:<>
+  <mesh geometry={data.shell} castShadow receiveShadow><meshStandardMaterial vertexColors onBeforeCompile={stoneFinish} roughness={.95} wireframe={wire}/></mesh>
   <mesh geometry={data.cavity} receiveShadow><meshStandardMaterial vertexColors roughness={.88} wireframe={wire}/></mesh>
   <mesh geometry={data.rim} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.31} clearcoat={.45} clearcoatRoughness={.25} wireframe={wire} side={THREE.DoubleSide}/></mesh>
   {view==='open'&&<instancedMesh key={data.crystals.length} ref={inst} args={[geometry,undefined,data.crystals.length]} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.21} metalness={.09} clearcoat={.86} clearcoatRoughness={.12} envMapIntensity={1.4} ior={1.54} wireframe={wire} side={THREE.DoubleSide}/></instancedMesh>}

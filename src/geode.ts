@@ -1,3 +1,4 @@
+import {surface as curvedSurface} from './surface.ts'
 import * as THREE from 'three'
 import {shadeSurface, shadeCrystals} from './occlusion.ts'
 
@@ -29,15 +30,37 @@ export function createGeode(s:Settings,software=false){
   function point(phi:number,theta:number,depth:number,detail=true){
     const d=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),Math.sin(theta)*Math.sin(phi),Math.cos(theta));
     const n=fractal(d.x*3,d.y*3,d.z*3,seed),macro=fractal(d.x*1.1,d.y*1.1,d.z*1.1,seed+13);
-    const outer=1.9*(1+macro*(.19+rough*.36)+n*(.055+rough*.19));
+    const grit=fractal(d.x*19,d.y*19,d.z*19,seed+101)
+    const outer=1.9*(1+macro*(.19+rough*.36)+n*(.055+rough*.19)+grit*(.009+.028*rough));
     const inner=outer*(1-thickness)+.04*fractal(d.x*7,d.y*7,d.z*7,seed+40);
     const r=mix(outer,inner,depth)+(detail?depth*.023*fractal(d.x*25,d.y*25,d.z*25,seed+25):0);
     return d.multiply(new THREE.Vector3(r*(1+s.elongation*.007),r*(1-s.elongation*.0017),r*.93));
   }
-  const thetaAt=(phi:number,v:number)=>mix(angle(phi),Math.PI-.0001,v)
-  const shell=meshGrid(software?64:176,software?36:100,(u,v)=>{const phi=u*Math.PI*2,t=thetaAt(phi,v),p=point(phi,t,0);const n=fractal(p.x*7,p.y*7,p.z*7,seed+44),speck=noise(p.x*54,p.y*54,p.z*54,seed+7);const c=rockColor.clone().multiplyScalar(.78+.46*n+.37*speck);if(speck>.85)c.lerp(new THREE.Color('#a9a394'),.34);return {p,c}})
-  const cavity=meshGrid(software?64:156,software?36:88,(u,v)=>{const phi=u*Math.PI*2,t=thetaAt(phi,v),p=point(phi,t,1);const n=noise(p.x*20,p.y*20,p.z*20,seed+15);const c=deep.clone().lerp(new THREE.Color(preset.color),.18+n*.47);return {p,c}},true)
-  const rim=meshGrid(software?100:240,software?Math.max(24,s.layers*5):Math.max(52,s.layers*12),(u,v)=>{const phi=u*Math.PI*2,t=angle(phi),p=point(phi,t,v,false);const wave= Math.sin(phi*5+seed*.027)*.028*Math.sin(Math.PI*v)+Math.sin(phi*11+seed*.01)*.013; const band=Math.max(0,Math.min(.999,(v+wave)))*s.layers;const idx=Math.floor(band);let c=bandColors[Math.round(idx*(bandColors.length-1)/Math.max(1,s.layers-1))].clone();const fraction=band-idx;const thin=Math.min(fraction,1-fraction);if(thin<.09)c.lerp(new THREE.Color('#e0d9c7'),(.09-thin)*5);c.multiplyScalar(.84+.25*noise(p.x*38,p.y*38,p.z*38,seed));return{p,c}},true)
+  const start=1.63-s.opening*.009
+  const columns=software?108:288
+  const edgeCount=Math.round(columns*Math.sin(start))
+  const rows=Math.round(columns*(Math.PI-start)/(2*Math.PI))
+  function stone(p:THREE.Vector3){
+    const {x,y,z}=p
+    const weather=fractal(2.4*x,2.4*y,2.4*z,seed+44)
+    const strata=fractal(3*x,11*y+weather,3*z,seed+71)
+    const vein=Math.abs(strata+.23*weather)
+    const c=rockColor.clone().lerp(new THREE.Color('#a78a6b'),Math.max(0,weather)*.65)
+    c.multiplyScalar(.84+.53*weather+.35*strata)
+    c.lerp(new THREE.Color('#d7cdb6'),.36*Math.max(0,1-vein/.1))
+    return {p,c}
+  }
+  const thetaAt=(phi:number,v:number)=>mix(angle(phi),Math.PI,v)
+  const shell=curvedSurface(columns,rows,(u,v)=>{
+    const phi=u*Math.PI*2
+    return stone(point(phi,thetaAt(phi,v),0))
+  },start)
+  const cavity=curvedSurface(columns,rows,(u,v)=>{
+    const phi=u*Math.PI*2,p=point(phi,thetaAt(phi,v),1)
+    const n=noise(p.x*20,p.y*20,p.z*20,seed+15)
+    return {p,c:deep.clone().lerp(new THREE.Color(preset.color),.18+n*.47)}
+  },start,true)
+  const rim=meshGrid(edgeCount,software?Math.max(24,s.layers*5):Math.max(52,s.layers*12),(u,v)=>{const phi=u*Math.PI*2,t=angle(phi),p=point(phi,t,v);const wave= Math.sin(phi*5+seed*.027)*.028*Math.sin(Math.PI*v)+Math.sin(phi*11+seed*.01)*.013; const band=Math.max(0,Math.min(.999,(v+wave)))*s.layers;const idx=Math.floor(band);let c=bandColors[Math.round(idx*(bandColors.length-1)/Math.max(1,s.layers-1))].clone();const fraction=band-idx;const thin=Math.min(fraction,1-fraction);if(thin<.09)c.lerp(new THREE.Color('#e0d9c7'),(.09-thin)*5);c.multiplyScalar(.84+.25*noise(p.x*38,p.y*38,p.z*38,seed));return{p,c}},true)
   const count=Math.round(100+s.density*12);
   const crystals: {matrix:THREE.Matrix4;color:THREE.Color}[]=[];
   const baseColor=new THREE.Color(preset.color), light=new THREE.Color(preset.light);
@@ -63,11 +86,11 @@ export function createGeode(s:Settings,software=false){
     crystals.push({matrix:obj.matrix.clone(),color});
   }
   // The closed view shares the same exterior noise field.
-  const closed=meshGrid(software?64:176,software?48:140,(u,v)=>{const phi=u*Math.PI*2,p=point(phi,.0001+v*(Math.PI-.0002),0);return {p,c:rockColor.clone().multiplyScalar(.65+.65*noise(p.x*14,p.y*14,p.z*14,seed+44))}})
+  const closed=curvedSurface(columns,columns/2,(u,v)=>stone(point(u*2*Math.PI,v*Math.PI,0)),0)
   const strength = s.occlusion / 100
-  shadeSurface(shell, software ? 64 : 176, strength)
-  shadeSurface(closed, software ? 64 : 176, strength)
-  shadeSurface(cavity, software ? 64 : 156, strength, true)
+  shadeSurface(shell,strength)
+  shadeSurface(closed,strength)
+  shadeSurface(cavity,strength,true)
   shadeCrystals(crystals, strength)
   return {shell,cavity,rim,closed,crystals}
 }

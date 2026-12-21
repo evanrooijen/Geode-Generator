@@ -1,36 +1,25 @@
 import { BufferGeometry, Color, Matrix4, Vector3 } from 'three'
 
-// Estimate the horizon above each vertex using two rings of surface samples.
-// Wrap longitude at the duplicated seam and leave the cut edge open.
-export function shadeSurface(mesh: BufferGeometry, columns: number, strength: number, interior = false) {
+// Estimate local shelter from adjacent triangles without assuming a rectangular grid.
+export function shadeSurface(mesh: BufferGeometry, strength: number, interior = false) {
   if (!strength) return
   const { position, normal, color } = mesh.attributes
-  const stride = columns + 1
-  const rows = position.count / stride
+  const index = mesh.index!.array
+  const sum = new Float32Array(position.count), count = new Uint16Array(position.count)
   const point = new Vector3(), n = new Vector3(), delta = new Vector3()
-  for (let i = 0; i < position.count; i++) {
-    point.fromBufferAttribute(position, i)
-    n.fromBufferAttribute(normal, i)
-    const x = i % stride, y = Math.floor(i / stride)
-    let horizon = 0
-    for (let k = 0; k < 8; k++) {
-      const dx = Math.round(Math.cos(k * Math.PI / 4))
-      const dy = Math.round(Math.sin(k * Math.PI / 4))
-      let peak = 0
-      for (const fraction of [0.018, 0.045]) {
-        const step = Math.max(1, Math.round(columns * fraction))
-        const row = y + dy * step
-        if (row < 0 || row >= rows) continue
-        const j = row * stride + (x + dx * step + columns) % columns
-        delta.fromBufferAttribute(position, j).sub(point)
-        const distance = delta.length()
-        if (distance > 1e-5) peak = Math.max(peak, n.dot(delta) / distance / (1 + distance))
-      }
-      horizon += peak
-    }
-    const depth = interior ? Math.sqrt(y / (rows - 1)) : 0
-    const light = 1 - strength * Math.min(.9, horizon * .32 + depth * .7)
-    color.setXYZ(i, color.getX(i) * light, color.getY(i) * light, color.getZ(i) * light)
+  for(let k=0;k<index.length;k++){
+    const i=index[k], j=index[k%3===2?k-2:k+1]
+    point.fromBufferAttribute(position,i)
+    n.fromBufferAttribute(normal,i)
+    delta.fromBufferAttribute(position,j).sub(point).normalize()
+    sum[i]+=Math.max(0,n.dot(delta))
+    count[i]++
+  }
+  for(let i=0;i<position.count;i++){
+    point.fromBufferAttribute(position,i).normalize()
+    const depth=interior?.7*Math.sqrt((1-point.z)/2):0
+    const light=1-strength*Math.min(.9,2.5*sum[i]/count[i]+depth)
+    color.setXYZ(i,color.getX(i)*light,color.getY(i)*light,color.getZ(i)*light)
   }
 }
 

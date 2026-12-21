@@ -83,3 +83,4 @@ h1{font-size:1.32rem;letter-spacing:-.035em;font-weight:650}h1 span{color:var(--
 .panel-tabs{border:0;border-bottom:1px solid var(--edge);background:transparent;padding:0;border-radius:0}
 @media(max-width:600px){.preset{height:73px}}
 @media(max-width:880px){.panel-tabs{position:sticky;top:0;background:var(--panel);z-index:2}}
+@media(min-width:601px){.header-actions button.secondary{width:auto;min-width:max-content}}
