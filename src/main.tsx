@@ -1,8 +1,9 @@
-import {stoneFinish} from './stone'
+import {WebGPURenderer, PMREMGenerator} from 'three/webgpu'
+import {createStone} from './stone'
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,Suspense} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Canvas,useThree} from '@react-three/fiber'
-import {OrbitControls,ContactShadows} from '@react-three/drei'
+import {OrbitControls} from '@react-three/drei'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import * as THREE from 'three'
@@ -18,8 +19,50 @@ const canWebGL=()=>{try{return !!document.createElement('canvas').getContext('we
 class RendererBoundary extends React.Component<{fallback:React.ReactNode;children:React.ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true}};render(){return this.state.failed?this.props.fallback:this.props.children}}
 type View='open'|'closed'|'shell'
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
-function StudioEnvironment(){const {gl,scene}=useThree();useEffect(()=>{const pmrem=new THREE.PMREMGenerator(gl),room=new RoomEnvironment(),texture=pmrem.fromScene(room,.05);scene.environment=texture.texture;scene.environmentIntensity=.8;room.dispose();pmrem.dispose();return()=>{scene.environment=null;texture.dispose()}},[gl,scene]);return null}
+function StudioEnvironment(){
+ const {gl,scene}=useThree()
+ useEffect(()=>{
+  const pmrem=new PMREMGenerator(gl as unknown as WebGPURenderer)
+  const room=new RoomEnvironment()
+  const texture=pmrem.fromScene(room,.05)
+  scene.environment=texture.texture
+  scene.environmentIntensity=.8
+  room.dispose()
+  pmrem.dispose()
+  return()=>{scene.environment=null;texture.dispose()}
+ },[gl,scene])
+ return null
+}
+function RockMaterial({wire}:{wire:boolean}){
+ const material=useMemo(createStone,[])
+ useEffect(()=>()=>material.dispose(),[material])
+ return <primitive object={material} attach="material" wireframe={wire}/>
+}
+function GroundShadow({floor}:{floor:number}){
+ const map=useMemo(()=>{
+  const data=new Uint8Array(128*128*4)
+  for(let i=0;i<128*128;i++){
+   const r2=((i%128-63.5)**2+(Math.floor(i/128)-63.5)**2)/4096
+   data[i*4+3]=Math.round(160*Math.max(0,1-r2)**4)
+  }
+  const texture=new THREE.DataTexture(data,128,128)
+  texture.magFilter=THREE.LinearFilter
+  texture.needsUpdate=true
+  return texture
+ },[])
+ useEffect(()=>()=>map.dispose(),[map])
+ return <mesh position={[0,floor+.003,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[4.8,4.8]}/><meshBasicMaterial transparent depthWrite={false} map={map}/></mesh>
+}
+function CaptureFrame({capture}:{capture:React.RefObject<(()=>void)|null>}){
+ const {gl,scene,camera}=useThree()
+ useEffect(()=>{
+  capture.current=()=>{gl.render(scene,camera)}
+  return()=>{capture.current=null}
+ },[gl,scene,camera,capture])
+ return null
+}
 function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wire:boolean;groupRef:React.RefObject<THREE.Group|null>}){
+
  const data=useMemo(()=>createGeode(settings),[settings]),geometry=useMemo(()=>crystalGeometry(settings.mineral,settings.occlusion),[settings.mineral,settings.occlusion]);
  const inst=useRef<THREE.InstancedMesh>(null);
  useLayoutEffect(()=>{if(!inst.current)return;data.crystals.forEach(({matrix,color},i)=>{inst.current!.setMatrixAt(i,matrix);inst.current!.setColorAt(i,color)});inst.current.instanceMatrix.needsUpdate=true;if(inst.current.instanceColor)inst.current.instanceColor.needsUpdate=true;inst.current.computeBoundingSphere()},[data,view]);
@@ -31,10 +74,10 @@ function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wir
   <planeGeometry args={[80,80]}/>
   <meshStandardMaterial color="#30372f" roughness={.96}/>
  </mesh>
- <ContactShadows position={[0,floor+.003,0]} opacity={.65} scale={11} blur={2.6} far={4} resolution={256} frames={1} key={floor+':'+view}/>
+ <GroundShadow floor={floor}/>
  <group ref={groupRef} rotation={orientation} position={[0,.22,0]}>
- {view==='closed'?<mesh geometry={data.closed} castShadow receiveShadow><meshStandardMaterial vertexColors onBeforeCompile={stoneFinish} roughness={.95} wireframe={wire}/></mesh>:<>
-  <mesh geometry={data.shell} castShadow receiveShadow><meshStandardMaterial vertexColors onBeforeCompile={stoneFinish} roughness={.95} wireframe={wire}/></mesh>
+ {view==='closed'?<mesh geometry={data.closed} castShadow receiveShadow><RockMaterial wire={wire}/></mesh>:<>
+  <mesh geometry={data.shell} castShadow receiveShadow><RockMaterial wire={wire}/></mesh>
   <mesh geometry={data.cavity} receiveShadow><meshStandardMaterial vertexColors roughness={.88} wireframe={wire}/></mesh>
   <mesh geometry={data.rim} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.31} clearcoat={.45} clearcoatRoughness={.25} wireframe={wire} side={THREE.DoubleSide}/></mesh>
   {view==='open'&&<instancedMesh key={data.crystals.length} ref={inst} args={[geometry,undefined,data.crystals.length]} castShadow receiveShadow><meshPhysicalMaterial vertexColors roughness={.21} metalness={.09} clearcoat={.86} clearcoatRoughness={.12} envMapIntensity={1.4} ior={1.54} wireframe={wire} side={THREE.DoubleSide}/></instancedMesh>}
@@ -96,16 +139,50 @@ function App(){
  useEffect(()=>{const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setExpanded(false)};window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit)},[])
  const [settings,setSettings]=useState<Settings>(initial),[view,setView]=useState<View>('open'),[wire,setWire]=useState(false),[spin,setSpin]=useState(false),[lighting,setLighting]=useState('studio'),[reset,setReset]=useState(0),[expanded,setExpanded]=useState(false),[exporting,setExporting]=useState(false),[copied,setCopied]=useState(false),[notice,setNotice]=useState(''),[seedText,setSeedText]=useState(String(settings.seed));
  const groupRef=useRef<THREE.Group>(null),canvasRef=useRef<HTMLCanvasElement>(null),viewerRef=useRef<HTMLDivElement>(null)
- const [webgl]=useState(canWebGL);const fallback=<SoftwareView {...{settings,view,wire,spin,lighting,reset,groupRef,canvasRef}}/>;
+ const [mode,setMode]=useState<'WebGPU'|'WebGL'|'software'|null>(null)
+ useEffect(()=>{
+  let active=true
+  async function selectRenderer(){
+   try{
+    if(window.isSecureContext && await navigator.gpu?.requestAdapter()){
+     if(active)setMode('WebGPU')
+     return
+    }
+   }catch{/* Adapter requests may be denied by browser policy. */}
+   if(active)setMode(canWebGL()?'WebGL':'software')
+  }
+  void selectRenderer()
+  return()=>{active=false}
+ },[])
+ const [backend,setBackend]=useState('')
+ const capture=useRef<(()=>void)|null>(null)
+ const initRenderer=(forceWebGL:boolean)=>async({canvas}:{canvas:EventTarget})=>{
+  const renderer=new WebGPURenderer({canvas:canvas as HTMLCanvasElement,antialias:true,alpha:true,forceWebGL})
+  await renderer.init()
+  renderer.onDeviceLost=info=>{
+   if(info.reason==='destroyed')return
+   setBackend('')
+   setMode(!forceWebGL && canWebGL()?'WebGL':'software')
+  }
+  renderer.toneMapping=THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.1
+  return renderer
+ }
+ const fallback=<SoftwareView {...{settings,view,wire,spin,lighting,reset,groupRef,canvasRef}}/>;
  const mineral=presets[settings.mineral],count=Math.round(100+settings.density*12);
  const change=<K extends keyof Settings>(key:K,value:Settings[K])=>setSettings(s=>({...s,[key]:value}));
  useEffect(()=>{localStorage.setItem('geode-studio-v1',JSON.stringify(settings));setSeedText(String(settings.seed))},[settings])
  useEffect(()=>{if(notice){const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id)}},[notice])
  const generate=()=>change('seed',Math.floor(Math.random()*999999999));
  const setSeed=()=>{const n=Number(seedText);if(Number.isFinite(n))change('seed',Math.floor(clamp(n,0,2147483647)));else setSeedText(String(settings.seed))}
- const saveImage=()=>{canvasRef.current?.toBlob(b=>{if(b){download(b,`geode-${settings.mineral}-${settings.seed}.png`);setNotice('Image saved')}},'image/png')}
- const saveModel=async()=>{if(!groupRef.current)return;setExporting(true);try{const result=await new GLTFExporter().parseAsync(groupRef.current,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
+ const saveImage=()=>{capture.current?.();canvasRef.current?.toBlob(b=>{if(b){download(b,`geode-${settings.mineral}-${settings.seed}.png`);setNotice('Image saved')}},'image/png')}
+ const saveModel=async()=>{if(!groupRef.current)return;setExporting(true);try{const specimen=groupRef.current.clone()
+ const rock=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95})
+ specimen.traverse(obj=>{if(obj instanceof THREE.Mesh && obj.material.isNodeMaterial)obj.material=rock})
+ const result=await new GLTFExporter().parseAsync(specimen,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
  const copySeed=async()=>{try{await navigator.clipboard.writeText(String(settings.seed));setCopied(true);setTimeout(()=>setCopied(false),1500)}catch{setNotice('Select the seed field to copy it')}}
+ const renderCanvas=(gpu:boolean)=><Canvas key={gpu?"gpu":"gl"} onCreated={({gl})=>setBackend("isWebGPUBackend" in (gl as unknown as WebGPURenderer).backend?"WebGPU":"WebGL")} shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={initRenderer(!gpu)} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><CaptureFrame capture={capture}/><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas>
+ const legacy=mode==='WebGL'||mode==='WebGPU'?<RendererBoundary fallback={fallback}>{renderCanvas(false)}</RendererBoundary>:fallback
  return <main className="app">
  <header className="shrink-0"><div className="brand min-w-0"><div className="brand-icon"><Gem size={24} strokeWidth={1.7}/></div><div><h1>Geode <span>Studio</span></h1></div></div><div className="header-actions shrink-0"><Button className="secondary desktop" onClick={saveImage}><Camera size={17}/> Capture</Button><Button className="secondary" aria-label="Export GLB" title="Export GLB" disabled={exporting} onClick={saveModel}><Download size={17}/> {exporting?'Exporting…':'Export GLB'}</Button><Button className="primary" onClick={generate}><Shuffle size={17}/> <span>Generate</span></Button></div></header>
  <div className="workspace">
@@ -119,8 +196,8 @@ function App(){
 {panel==='Lighting'&&<section className="controls-section parameters"><Range label="Ambient occlusion" value={settings.occlusion} onChange={v=>change('occlusion',v)}/></section>}
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
- <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
- <div className="canvas-wrap">{webgl?<RendererBoundary fallback={fallback}><Canvas shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={{antialias:true,preserveDrawingBuffer:true,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.1}} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas></RendererBoundary>:fallback}</div>
+ <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}{backend?' · '+backend:''}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
+ <div className="canvas-wrap">{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
  <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
  <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
  {notice&&<div role="status" className="toast"><Check size={16}/>{notice}</div>}

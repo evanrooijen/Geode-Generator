@@ -1,41 +1,22 @@
-import type {MeshStandardMaterial} from 'three'
+import { MeshStandardNodeMaterial } from 'three/webgpu'
+import { positionLocal, positionView, normalView, mx_noise_float, vec3, float } from 'three/tsl'
 
-// Object-space noise stays attached to the specimen without UV seams.
-export const stoneFinish: MeshStandardMaterial['onBeforeCompile'] = shader => {
-  shader.vertexShader = 'varying vec3 rockPosition;\n' + shader.vertexShader.replace(
-    '#include <begin_vertex>', '#include <begin_vertex>\nrockPosition = position;')
-  shader.fragmentShader = `
-    varying vec3 rockPosition;
-    float rockHash(vec3 p) {
-      p = fract(p * vec3(.1031,.1030,.0973));
-      p += dot(p,p.yzx+33.33);
-      return fract((p.x+p.y)*p.z);
-    }
-    float grainAt(vec3 p) {
-      vec3 i=floor(p), f=fract(p);
-      f=f*f*(3.0-2.0*f);
-      vec2 z=vec2(0.,1.);
-      return mix(
-        mix(mix(rockHash(i),rockHash(i+z.yxx),f.x),mix(rockHash(i+z.xyx),rockHash(i+z.yyx),f.x),f.y),
-        mix(mix(rockHash(i+z.xxy),rockHash(i+z.yxy),f.x),mix(rockHash(i+z.xyy),rockHash(i+z.yyy),f.x),f.y),f.z);
-    }
-  ` + shader.fragmentShader.replace('#include <color_fragment>',`
-    #include <color_fragment>
-    float grit=grainAt(rockPosition*37.);
-    float fine=mix(grainAt(rockPosition*134.),.5,smoothstep(.6,2.,length(fwidth(rockPosition))*134.));
-    float pits=1.-smoothstep(.10,.29,grit);
-    float relief=.009*grit+.003*fine-.008*pits;
-    diffuseColor.rgb *= .48+.53*grit+.52*fine-.36*pits;
-    diffuseColor.rgb += vec3(.14,.125,.095)*smoothstep(.77,.96,fine);
-  `).replace('#include <roughnessmap_fragment>',`
-    #include <roughnessmap_fragment>
-    roughnessFactor=clamp(.92+.12*pits-.21*fine,.65,1.);
-  `).replace('#include <normal_fragment_maps>',`
-    #include <normal_fragment_maps>
-    vec3 rockDx=dFdx(-vViewPosition), rockDy=dFdy(-vViewPosition);
-    vec3 rx=cross(rockDy,normal), ry=cross(normal,rockDx);
-    float detRock=dot(rockDx,rx);
-    vec3 slope=rx*dFdx(relief)+ry*dFdy(relief);
-    normal=normalize(normal-sign(detRock)*slope/max(abs(detRock),1.e-9));
-  `)
+// Local coordinates keep the surface continuous across the shell.
+export function createStone() {
+  const material = new MeshStandardNodeMaterial({vertexColors:true, roughness:.95})
+  const grit = mx_noise_float(positionLocal.mul(37)).add(.5).clamp()
+  const footprint = positionLocal.fwidth().length().mul(134)
+  const grain = mx_noise_float(positionLocal.mul(134)).add(.5).clamp()
+  const fine = footprint.smoothstep(.6, 2).mix(grain, .5)
+  const pits = float(1).sub(grit.smoothstep(.1,.29))
+  const relief = grit.mul(.009).add(fine.mul(.003)).sub(pits.mul(.008))
+  const tint = grit.mul(.53).add(fine.mul(.52)).add(.48).sub(pits.mul(.36))
+  material.colorNode = vec3(tint).add(vec3(.14,.125,.095).mul(fine.smoothstep(.77,.96)))
+  material.roughnessNode = pits.mul(.12).add(.92).sub(fine.mul(.21)).clamp(.65,1)
+  const dx = positionView.dFdx(), dy = positionView.dFdy()
+  const rx = dy.cross(normalView), ry = normalView.cross(dx)
+  const det = dx.dot(rx)
+  const slope = rx.mul(relief.dFdx()).add(ry.mul(relief.dFdy()))
+  material.normalNode = normalView.sub(slope.mul(det.sign()).div(det.abs().max(1e-9))).normalize()
+  return material
 }
