@@ -42,7 +42,8 @@ function Specimen({settings,view,wire,groupRef}:{settings:Settings;view:View;wir
 }
 function Scene({settings,view,wire,spin,lighting,reset,groupRef,canvasRef}:{settings:Settings;view:View;wire:boolean;spin:boolean;lighting:string;reset:number;groupRef:React.RefObject<THREE.Group|null>;canvasRef:React.RefObject<HTMLCanvasElement|null>}){
  const controls=useRef<React.ComponentRef<typeof OrbitControls>>(null);
- const {gl,camera}=useThree();
+ const {gl,camera,size}=useThree();
+ useLayoutEffect(()=>{if(camera instanceof THREE.PerspectiveCamera){camera.fov=2*Math.atan(Math.tan(Math.PI*48/360)*Math.max(1,1.08*size.height/size.width))*180/Math.PI;camera.updateProjectionMatrix()}},[camera,size])
  useEffect(()=>{canvasRef.current=gl.domElement},[gl,canvasRef])
  useEffect(()=>{camera.position.set(1.05,.78,6.8);controls.current?.target.set(0,.1,0);controls.current?.update()},[reset,camera])
  return <>
@@ -59,7 +60,39 @@ function Scene({settings,view,wire,spin,lighting,reset,groupRef,canvasRef}:{sett
 function Range({label,value,min=0,max=100,unit='%',onChange}:{label:string;value:number;min?:number;max?:number;unit?:string;onChange:(n:number)=>void}){return <div className="range"><span>{label}<output>{value}{unit}</output></span><Slider<number> aria-label={label} min={min} max={max} value={value} onValueChange={onChange}><SliderControl className="sdk-slider-control"><SliderTrack className="sdk-slider-track"><SliderIndicator className="sdk-slider-indicator"/><SliderThumb aria-label={label} className="sdk-slider-thumb"/></SliderTrack></SliderControl></Slider></div>}
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function initial(){try{const raw=localStorage.getItem('geode-studio-v1');if(raw){const p=JSON.parse(raw);if(presets[p.mineral as Mineral]&&Number.isFinite(p.seed)){const next={...defaults,...p};for(const k of ['occlusion','density','crystalSize','roughness','opening','thickness','elongation'] as const) next[k]=clamp(Number(next[k])||0,0,100);next.layers=clamp(Number(next.layers)||7,1,12);return next as Settings}}}catch{}return defaults}
+function MineralSample({id}:{id:Mineral}){
+ const ref=useRef<HTMLCanvasElement>(null)
+ useEffect(()=>{
+  const ctx=ref.current?.getContext('2d')
+  if(!ctx)return
+  ctx.clearRect(0,0,180,112)
+  const {color,dark,light,aspect}=presets[id]
+  let seed=Object.keys(presets).indexOf(id)+32
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  function facet(fill:string,...points:number[]){
+   ctx!.fillStyle=fill;ctx!.beginPath();ctx!.moveTo(points[0],points[1])
+   for(let i=2;i<points.length;i+=2)ctx!.lineTo(points[i],points[i+1])
+   ctx!.closePath();ctx!.fill()
+  }
+  for(let i=0;i<48;i++){
+   const x=24+rand()*132,y=69+i*.77
+   const h=(24+rand()*59)*(1-.55*Math.abs(x-90)/68)*(1-i/70)
+   const w=h/(aspect+1.5),t=-h*(id==='calcite'?.86:.64)
+   ctx.save();ctx.translate(x,y);ctx.rotate((x-90)*.007+(rand()-.5)*.8)
+   ctx.globalAlpha=.72+rand()*.28
+   facet(dark,-w,0,-w,t,0,-h,w,t,w,0)
+   facet(color,-w,0,-w,t,w*.2,t*.83,0,0)
+   facet(light,-w,t,0,-h,w*.2,t*.83)
+   facet(i%3?color:light,0,-h,w,t,w*.2,t*.83)
+   facet(light,-w,t,-w*.84,t,-w,0)
+   ctx.restore()
+  }
+ },[id])
+ return <canvas aria-hidden="true" ref={ref} width={180} height={112}/>
+}
 function App(){
+ const [panel,setPanel]=useState('Crystals')
+ useEffect(()=>{const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setExpanded(false)};window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit)},[])
  const [settings,setSettings]=useState<Settings>(initial),[view,setView]=useState<View>('open'),[wire,setWire]=useState(false),[spin,setSpin]=useState(false),[lighting,setLighting]=useState('studio'),[reset,setReset]=useState(0),[expanded,setExpanded]=useState(false),[exporting,setExporting]=useState(false),[copied,setCopied]=useState(false),[notice,setNotice]=useState(''),[seedText,setSeedText]=useState(String(settings.seed));
  const groupRef=useRef<THREE.Group>(null),canvasRef=useRef<HTMLCanvasElement>(null),viewerRef=useRef<HTMLDivElement>(null)
  const [webgl]=useState(canWebGL);const fallback=<SoftwareView {...{settings,view,wire,spin,lighting,reset,groupRef,canvasRef}}/>;
@@ -72,27 +105,27 @@ function App(){
  const saveImage=()=>{canvasRef.current?.toBlob(b=>{if(b){download(b,`geode-${settings.mineral}-${settings.seed}.png`);setNotice('Image saved')}},'image/png')}
  const saveModel=async()=>{if(!groupRef.current)return;setExporting(true);try{const result=await new GLTFExporter().parseAsync(groupRef.current,{binary:true});download(new Blob([result as ArrayBuffer],{type:'model/gltf-binary'}),`geode-${settings.seed}.glb`);setNotice('3D model exported')}catch{setNotice('Unable to export model')}finally{setExporting(false)}}
  const copySeed=async()=>{try{await navigator.clipboard.writeText(String(settings.seed));setCopied(true);setTimeout(()=>setCopied(false),1500)}catch{setNotice('Select the seed field to copy it')}}
- return <main className="app min-h-screen">
- <header className="shrink-0"><div className="brand min-w-0"><div className="brand-icon"><Gem size={24} strokeWidth={1.7}/></div><div><h1>Geode<span>Studio</span></h1><p>Procedural mineral generator</p></div></div><div className="header-actions shrink-0"><Button className="secondary desktop" onClick={saveImage}><Camera size={17}/> Capture</Button><Button className="secondary" disabled={exporting} onClick={saveModel}><Download size={17}/> {exporting?'Exporting…':'Export GLB'}</Button><Button className="primary" onClick={generate}><Shuffle size={17}/> <span>Generate</span></Button></div></header>
+ return <main className="app">
+ <header className="shrink-0"><div className="brand min-w-0"><div className="brand-icon"><Gem size={24} strokeWidth={1.7}/></div><div><h1>Geode <span>Studio</span></h1></div></div><div className="header-actions shrink-0"><Button className="secondary desktop" onClick={saveImage}><Camera size={17}/> Capture</Button><Button className="secondary" aria-label="Export GLB" title="Export GLB" disabled={exporting} onClick={saveModel}><Download size={17}/> {exporting?'Exporting…':'Export GLB'}</Button><Button className="primary" onClick={generate}><Shuffle size={17}/> <span>Generate</span></Button></div></header>
  <div className="workspace">
  <aside className="sidebar">
- <div className="side-heading"><Settings2 size={18}/><h2>Generator</h2><Button className="icon-btn reset" title="Reset parameters" onClick={()=>{setSettings({...defaults});setView('open');setWire(false);setSpin(false);setLighting('studio');setReset(v=>v+1)}}><RotateCcw size={16}/></Button></div>
- <section className="controls-section"><div className="section-title">Mineral type</div><div className="presets">{(Object.keys(presets) as Mineral[]).map(id=><Button key={id} onClick={()=>change('mineral',id)} className={'preset '+(settings.mineral===id?'active':'')} aria-pressed={settings.mineral===id}><span className="mineral-swatch" style={{'--swatch':presets[id].color,'--deep':presets[id].dark,'--light':presets[id].light} as React.CSSProperties}><Gem size={22} strokeWidth={1.15}/></span><span>{presets[id].name}</span>{settings.mineral===id&&<Check size={13} className="preset-check"/>}</Button>)}</div></section>
- <section className="controls-section seed-section min-w-0"><div className="section-title">Generation seed</div><div className="seed-row"><input aria-label="Generation seed" type="number" min={0} max={2147483647} value={seedText} onChange={e=>setSeedText(e.target.value)} onBlur={setSeed} onKeyDown={e=>{if(e.key==='Enter'){setSeed();e.currentTarget.blur()}}}/><Button title="Copy seed" className="icon-btn" onClick={copySeed}>{copied?<Check size={17}/>:<Copy size={17}/>}</Button><Button title="Randomize seed" className="icon-btn" onClick={generate}><Shuffle size={17}/></Button></div></section>
- <section className="controls-section"><div className="section-title"><Gem size={15}/> Crystal growth</div><Range label="Density" value={settings.density} min={5} onChange={v=>change('density',v)}/><Range label="Crystal size" value={settings.crystalSize} min={5} onChange={v=>change('crystalSize',v)}/></section>
- <section className="controls-section"><div className="section-title"><Layers3 size={15}/> Rock formation</div><Range label="Mineral bands" value={settings.layers} min={1} max={12} unit="" onChange={v=>change('layers',v)}/><Range label="Surface roughness" value={settings.roughness} onChange={v=>change('roughness',v)}/><Range label="Cavity opening" value={settings.opening} min={10} onChange={v=>change('opening',v)}/><Range label="Shell thickness" value={settings.thickness} min={5} max={65} onChange={v=>change('thickness',v)}/><Range label="Elongation" value={settings.elongation} onChange={v=>change('elongation',v)}/></section>
- <section className="controls-section"><div className="section-title"><Sun size={15}/> Lighting</div><Range label="Ambient occlusion" value={settings.occlusion} onChange={v=>change('occlusion',v)}/></section>
+ <div className="side-heading"><Settings2 size={18}/><h2>Generator</h2><Button className="icon-btn reset" title="Reset parameters" onClick={()=>{setSettings({...defaults});setView('open');setWire(false);setSpin(false);setLighting('studio');setReset(v=>v+1)}}><RotateCcw size={15}/> Reset</Button></div>
+ <section className="controls-section"><div className="section-title">Mineral type</div><div className="presets">{(Object.keys(presets) as Mineral[]).map(id=><Button key={id} onClick={()=>change('mineral',id)} className={'preset '+(settings.mineral===id?'active':'')} aria-pressed={settings.mineral===id}><MineralSample id={id}/><span>{presets[id].name}</span>{settings.mineral===id&&<Check size={13} className="preset-check"/>}</Button>)}</div></section>
+ <section className="controls-section seed-section min-w-0"><div className="section-title">Generation seed</div><div className="seed-row"><input aria-label="Generation seed" type="number" min={0} max={2147483647} value={seedText} onChange={e=>setSeedText(e.target.value)} onBlur={setSeed} onKeyDown={e=>{if(e.key==='Enter'){setSeed();e.currentTarget.blur()}}}/><Button title="Copy seed" aria-label="Copy seed" className="icon-btn" onClick={copySeed}>{copied?<Check size={17}/>:<Copy size={17}/>}</Button><Button title="Randomize seed" aria-label="Randomize seed" className="icon-btn" onClick={generate}><Shuffle size={17}/></Button></div></section>
+ <SegmentedControl className="panel-tabs" aria-label="Generator settings" value={panel} onValueChange={v=>v&&setPanel(v)}>{['Crystals','Rock','Lighting'].map((name,i)=><SegmentedControlItem key={name} value={name} className={panel===name?'selected':''}>{[<Gem size={15}/>,<Layers3 size={15}/>,<Sun size={15}/>][i]}{name}</SegmentedControlItem>)}</SegmentedControl>
+{panel==='Crystals'&&<section className="controls-section parameters"><Range label="Density" value={settings.density} min={5} onChange={v=>change('density',v)}/><Range label="Crystal size" value={settings.crystalSize} min={5} onChange={v=>change('crystalSize',v)}/></section>}
+{panel==='Rock'&&<section className="controls-section parameters"><Range label="Mineral bands" value={settings.layers} min={1} max={12} unit="" onChange={v=>change('layers',v)}/><Range label="Surface roughness" value={settings.roughness} onChange={v=>change('roughness',v)}/><Range label="Cavity opening" value={settings.opening} min={10} onChange={v=>change('opening',v)}/><Range label="Shell thickness" value={settings.thickness} min={5} max={65} onChange={v=>change('thickness',v)}/><Range label="Elongation" value={settings.elongation} onChange={v=>change('elongation',v)}/></section>}
+{panel==='Lighting'&&<section className="controls-section parameters"><Range label="Ambient occlusion" value={settings.occlusion} onChange={v=>change('occlusion',v)}/></section>}
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
- <div className="viewer-top"><div className="specimen-title min-w-0"><div className="eyebrow"><span className="live-dot"/> PROCEDURAL SPECIMEN</div><h2>{mineral.name} Geode</h2><p>{mineral.formula}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
- <div className="canvas-wrap">{webgl?<RendererBoundary fallback={fallback}><Canvas shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:43,near:.1,far:60}} gl={{antialias:true,preserveDrawingBuffer:true,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.1}} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas></RendererBoundary>:fallback}</div>
+ <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
+ <div className="canvas-wrap">{webgl?<RendererBoundary fallback={fallback}><Canvas shadows dpr={[1,1.65]} camera={{position:[1.05,.78,6.8],fov:48,near:.1,far:60}} gl={{antialias:true,preserveDrawingBuffer:true,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:1.1}} fallback={<div className="fallback">Your browser does not support WebGL. Try opening Geode Studio in a WebGL-enabled browser.</div>}><Suspense fallback={null}><Scene settings={settings} view={view} wire={wire} spin={spin} lighting={lighting} reset={reset} groupRef={groupRef} canvasRef={canvasRef}/></Suspense></Canvas></RendererBoundary>:fallback}</div>
  <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
  <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
  {notice&&<div role="status" className="toast"><Check size={16}/>{notice}</div>}
  </section>
- <section className="details"><div className="detail-main"><div className="detail-icon" style={{color:mineral.color}}><Gem size={27}/></div><div><h3>{mineral.name}</h3><p>{mineral.description}</p></div></div><div className="metrics"><div><span>Crystals</span><strong>{view==='open'?count.toLocaleString():0}</strong></div><div><span>Mineral bands</span><strong>{settings.layers}</strong></div><div><span>Seed</span><strong>{settings.seed}</strong></div></div><div className="generation-info"><Info size={15}/> Seeded geometry <span>·</span> Generated locally</div></section>
+ <section className="details"><p>{mineral.description}</p><div className="metrics"><span><strong>{view==='open'?count.toLocaleString():0}</strong> crystals</span><span><strong>{view==='closed'?0:settings.layers}</strong> bands</span></div></section>
  </div>
- <footer><span>Geode Studio</span><span>Procedural geometry · Not a geological growth simulation</span></footer>
  </main>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

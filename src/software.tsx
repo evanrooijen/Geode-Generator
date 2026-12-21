@@ -20,7 +20,7 @@ export function SoftwareView({settings,view,wire,spin,lighting,reset,canvasRef,g
   const canvas=ref.current;if(!canvas)return;const ctx=canvas.getContext('2d');if(!ctx)return;
   const draw=()=>{
    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpi=Math.min(devicePixelRatio,1.4);canvas.width=w*dpi;canvas.height=h*dpi;ctx.setTransform(dpi,0,0,dpi,0,0);ctx.clearRect(0,0,w,h)
-   const transform=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(angle[0],angle[1],0)).multiply(new THREE.Matrix4().makeRotationFromEuler(orientation)),scale=Math.min(w,h)*.19*zoom;
+   const transform=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(angle[0],angle[1],0)).multiply(new THREE.Matrix4().makeRotationFromEuler(orientation)),scale=Math.min(w,h)*.169*zoom;
    // Project the same horizontal plane and its contact shadow into camera space.
    const elevation=angle[0], horizon=h/2-6.9*scale*Math.tan(elevation)
    const start=Math.max(0,horizon)
