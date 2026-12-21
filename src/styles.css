@@ -103,3 +103,8 @@ h1{font-size:1.32rem;letter-spacing:-.035em;font-weight:650}h1 span{color:var(--
     width: 100%;
   }
 }
+
+.viewer-loading {
+  @apply absolute inset-0 z-10 grid place-items-center touch-none;
+  background: inherit;
+}

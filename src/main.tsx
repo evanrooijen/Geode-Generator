@@ -225,9 +225,14 @@ function App(){
 {panel==='Lighting'&&<section className="controls-section parameters"><Range label="Ambient occlusion" value={settings.occlusion} onChange={v=>change('occlusion',v)}/></section>}
  </aside>
  <section ref={viewerRef} className={'viewer '+(expanded?'expanded':'')}>
+ <div className="absolute inset-0 isolate" inert={busy} aria-busy={busy}>
  <div className="viewer-top"><div className="specimen-title min-w-0"><h2>{mineral.name} Geode</h2><p>{mineral.formula}{backend?' · '+backend:''}</p></div><SegmentedControl<View> className="view-tabs shrink-0" aria-label="Specimen view" value={view} onValueChange={v=>{if(v)setView(v)}}>{(['open','closed','shell'] as View[]).map(v=><SegmentedControlItem key={v} value={v} className={view===v?'selected':''}>{v==='open'?'Open':v==='closed'?'Closed':'Shell'}</SegmentedControlItem>)}</SegmentedControl></div>
- <div className="canvas-wrap" aria-busy={busy}>{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
- {pending&&<div className="absolute inset-0 z-10 grid place-items-center bg-black/35" role="status">
+ <div className="canvas-wrap">{mode===null?null:mode==="WebGPU"?<RendererBoundary fallback={legacy}>{renderCanvas(true)}</RendererBoundary>:legacy}</div>
+ <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" disabled={busy} onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
+ <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
+ {notice&&<div role="status" className="toast"><Check size={16}/>{notice}</div>}
+ </div>
+ {pending&&<div className="viewer-loading" role="status">
   <Progress value={null} className="mineral-loader" style={{'--mineral':presets[pending].light} as React.CSSProperties}>
    <ProgressLabel className="flex items-center justify-center gap-2"><Gem size={17} aria-hidden="true"/>Loading {presets[pending].name}…</ProgressLabel>
    <ProgressTrack className="mt-3 block h-1 overflow-hidden rounded-full bg-white/15">
@@ -235,9 +240,6 @@ function App(){
    </ProgressTrack>
   </Progress>
  </div>}
- <div className="viewer-tools"><Button title="Reset camera" aria-label="Reset camera" onClick={()=>setReset(x=>x+1)}><RotateCcw size={19}/></Button><Button title="Auto rotate" aria-label="Auto rotate" aria-pressed={spin} className={spin?'on':''} onClick={()=>setSpin(v=>!v)}><Orbit size={20}/></Button><Button title="Wireframe" aria-label="Wireframe" aria-pressed={wire} className={wire?'on':''} onClick={()=>setWire(v=>!v)}><Box size={19}/></Button><Button title="Capture image" aria-label="Capture image" disabled={busy} onClick={saveImage}><Camera size={19}/></Button><Button title={expanded?'Exit expanded view':'Expand viewer'} aria-label={expanded?'Exit expanded view':'Expand viewer'} onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</Button></div>
- <div className="viewer-bottom"><div className="orbit-tip"><Move3D size={16}/> <span>Drag to orbit · Scroll to zoom</span></div><label className="lighting"><Sun size={16}/><select aria-label="Lighting" value={lighting} onChange={e=>setLighting(e.target.value)}><option value="studio">Studio light</option><option value="soft">Soft light</option><option value="dramatic">Dramatic light</option><option value="warm">Warm light</option></select><ChevronDown size={13}/></label></div>
- {notice&&<div role="status" className="toast"><Check size={16}/>{notice}</div>}
  </section>
  <section className="details"><p>{mineral.description}</p><div className="metrics"><span><strong>{view==='open'?count.toLocaleString():0}</strong> crystals</span><span><strong>{view==='closed'?0:settings.layers}</strong> bands</span></div></section>
  </div>
