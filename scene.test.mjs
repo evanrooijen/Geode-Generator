@@ -63,3 +63,17 @@ for(const software of [true,false]){
  }
 }
 console.log('Closed rock and cutaway are watertight at all tested opening sizes')
+for(const seed of [0,42819,2147483647]){
+ const settings={...defaults,seed,roughness:100,thickness:5,opening:100,elongation:100}
+ const g=createGeode(settings,true)
+ validateSurface([g.shell,g.rim,g.cavity])
+ const a=g.shell.attributes.position,b=g.cavity.attributes.position
+ for(let i=0;i<a.count;i++){
+   const outer=new Vector3().fromBufferAttribute(a,i)
+   const inner=new Vector3().fromBufferAttribute(b,i)
+   assert.ok(outer.length()>inner.length())
+ }
+ const full=createGeode(settings)
+ assert.deepEqual(g.crystals.map(c=>c.matrix.elements),full.crystals.map(c=>c.matrix.elements))
+}
+console.log('Maximum weathering preserves wall thickness and matching crystal placements')

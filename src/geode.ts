@@ -19,6 +19,36 @@ const fade=(x:number)=>x*x*(3-2*x)
 const mix=THREE.MathUtils.lerp
 function noise(x:number,y:number,z:number,seed:number){const a=Math.floor(x),b=Math.floor(y),c=Math.floor(z),u=fade(x-a),v=fade(y-b),w=fade(z-c);return mix(mix(mix(hash(a,b,c,seed),hash(a+1,b,c,seed),u),mix(hash(a,b+1,c,seed),hash(a+1,b+1,c,seed),u),v),mix(mix(hash(a,b,c+1,seed),hash(a+1,b,c+1,seed),u),mix(hash(a,b+1,c+1,seed),hash(a+1,b+1,c+1,seed),u),v),w)}
 function fractal(x:number,y:number,z:number,seed:number){return (noise(x,y,z,seed)*.55+noise(x*2.35,y*2.35,z*2.35,seed+7)*.28+noise(x*5.2,y*5.2,z*5.2,seed+19)*.12+noise(x*12,y*12,z*12,seed+39)*.05)*2-1}
+// Nearest two cells define a network of recessed joints. Limit jitter to
+// keep the search local and avoid discontinuities at cell boundaries.
+function joint(x:number,y:number,z:number,seed:number){
+  const a=Math.floor(x),b=Math.floor(y),c=Math.floor(z)
+  let first=Infinity,second=Infinity
+  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)for(let k=c-1;k<=c+1;k++){
+    const jitter=hash(i,j,k,seed)*4294967295
+    const dx=x-i-.25-(jitter&255)/510
+    const dy=y-j-.25-((jitter>>>8)&255)/510
+    const dz=z-k-.25-((jitter>>>16)&255)/510
+    const dist=dx*dx+dy*dy+dz*dz
+    if(dist<first){second=first;first=dist}
+    else if(dist<second)second=dist
+  }
+  return 1-THREE.MathUtils.smoothstep(Math.sqrt(second)-Math.sqrt(first),0,.115)
+}
+
+function weathering(d:THREE.Vector3,seed:number,rough:number){
+  const {x,y,z}=d
+  const warp=.1+.18*rough
+  const u=x+warp*(noise(x*3,y*3,z*3,seed+81)-.5)
+  const v=y+warp*(noise(x*3,y*3,z*3,seed+82)-.5)
+  const w=z+warp*(noise(x*3,y*3,z*3,seed+83)-.5)
+  const ridge=1-Math.abs(fractal(u*6,v*6,w*6,seed+211))
+  const ledges=1-Math.abs(fractal(u*12,v*17,w*12,seed+212))
+  const exposure=THREE.MathUtils.smoothstep(noise(x*4,y*4,z*4,seed+33),.24,.74)
+  const crack=joint(u*3.7,v*3.7,w*3.7,seed+32)*exposure
+  const relief=(ridge*ridge-.55)*.091+(ledges*ledges-.55)*.052-crack*.082
+  return {offset:relief*(.15+.85*rough),crack,exposure}
+}
 type surface=(u:number,v:number)=>{p:THREE.Vector3;c:THREE.Color}
 function meshGrid(nu:number,nv:number,fn:surface,reverse=false){const pos:number[]=[],colors:number[]=[],indices:number[]=[];for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const {p,c}=fn(i/nu,j/nv);pos.push(p.x,p.y,p.z);colors.push(c.r,c.g,c.b)}for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1;indices.push(...(reverse?[a,b,c,b,d,c]:[a,c,b,b,c,d]))}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();return g}
 export function createGeode(s:Settings,software=false){
@@ -27,25 +57,40 @@ export function createGeode(s:Settings,software=false){
   const rockColor=new THREE.Color(preset.rock),deep=new THREE.Color(preset.dark);
   const thickness=.12+s.thickness*.0038;
   const angle=(phi:number)=>1.63-s.opening*.009+(.035+.105*rough)*(Math.sin(phi*3+seed*.013)+.45*Math.sin(phi*7+seed*.007));
-  function point(phi:number,theta:number,depth:number,detail=true){
+  function point(phi:number,theta:number,depth:number,finish?:THREE.Color){
     const d=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),Math.sin(theta)*Math.sin(phi),Math.cos(theta));
     const n=fractal(d.x*3,d.y*3,d.z*3,seed),macro=fractal(d.x*1.1,d.y*1.1,d.z*1.1,seed+13);
     const grit=fractal(d.x*19,d.y*19,d.z*19,seed+101)
-    const outer=1.9*(1+macro*(.19+rough*.36)+n*(.055+rough*.19)+grit*(.009+.028*rough));
-    const inner=outer*(1-thickness)+.04*fractal(d.x*7,d.y*7,d.z*7,seed+40);
-    const r=mix(outer,inner,depth)+(detail?depth*.023*fractal(d.x*25,d.y*25,d.z*25,seed+25):0);
+    const body=1.9*(1+macro*(.19+rough*.36)+n*(.055+rough*.19)+grit*(.009+.028*rough));
+    // Erode the exterior only. Decouple the lining from surface cracks
+    // and preserve a minimum wall even with maximum weathering.
+    const outerBase=body-Math.max(0,-d.y*body-1.55)*.64
+    let outer=outerBase
+    if(depth<1){
+      const {offset,crack,exposure}=weathering(d,seed,rough)
+      outer+=Math.max(-outerBase*thickness*.42,offset)
+      if(finish){
+        finish.lerp(oxide,crack*.49+exposure*.09)
+        finish.multiplyScalar(1-.48*crack)
+      }
+    }
+    const inner=outerBase*(1-thickness)+.04*fractal(d.x*7,d.y*7,d.z*7,seed+40);
+    const r=mix(outer,inner,depth)+depth*.023*fractal(d.x*25,d.y*25,d.z*25,seed+25);
     return d.multiply(new THREE.Vector3(r*(1+s.elongation*.007),r*(1-s.elongation*.0017),r*.93));
   }
   const start=1.63-s.opening*.009
   const columns=software?108:288
   const edgeCount=Math.round(columns*Math.sin(start))
   const rows=Math.round(columns*(Math.PI-start)/(2*Math.PI))
-  function stone(p:THREE.Vector3){
+  const oxide=new THREE.Color('#a15c32')
+  function stone(phi:number,theta:number){
+    const c=rockColor.clone()
+    const p=point(phi,theta,0,c)
     const {x,y,z}=p
     const weather=fractal(2.4*x,2.4*y,2.4*z,seed+44)
     const strata=fractal(3*x,11*y+weather,3*z,seed+71)
     const vein=Math.abs(strata+.23*weather)
-    const c=rockColor.clone().lerp(new THREE.Color('#a78a6b'),Math.max(0,weather)*.65)
+    c.lerp(new THREE.Color('#a78a6b'),Math.max(0,weather)*.65)
     c.multiplyScalar(.84+.53*weather+.35*strata)
     c.lerp(new THREE.Color('#d7cdb6'),.36*Math.max(0,1-vein/.1))
     return {p,c}
@@ -53,7 +98,7 @@ export function createGeode(s:Settings,software=false){
   const thetaAt=(phi:number,v:number)=>mix(angle(phi),Math.PI,v)
   const shell=curvedSurface(columns,rows,(u,v)=>{
     const phi=u*Math.PI*2
-    return stone(point(phi,thetaAt(phi,v),0))
+    return stone(phi,thetaAt(phi,v))
   },start)
   const cavity=curvedSurface(columns,rows,(u,v)=>{
     const phi=u*Math.PI*2,p=point(phi,thetaAt(phi,v),1)
@@ -121,7 +166,7 @@ export function createGeode(s:Settings,software=false){
     crystals.push({matrix:obj.matrix.clone(),color,variant})
   }
   // The closed view shares the same exterior noise field.
-  const closed=curvedSurface(columns,columns/2,(u,v)=>stone(point(u*2*Math.PI,v*Math.PI,0)),0)
+  const closed=curvedSurface(columns,columns/2,(u,v)=>stone(u*2*Math.PI,v*Math.PI),0)
   const strength = s.occlusion / 100
   shadeSurface(shell,strength)
   shadeSurface(closed,strength)
